@@ -1,7 +1,7 @@
-import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useData } from "@/contexts/DataContext";
-import { ProgrammeRecord, Status, Level, StudyMode, Intensity, UserStatus } from "@/types/programme";
+import { Intensity, Level, ProgrammeRecord, Status, StudyMode } from "@/types/programme";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,13 +9,27 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { ArrowLeft, ArrowRight, Save, ExternalLink, Check, X, Keyboard, Undo2, Zap } from "lucide-react";
-import { StatusBadge } from "@/components/StatusBadge";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowRight as ArrowTo,
+  Check,
+  ExternalLink,
+  HelpCircle,
+  Hourglass,
+  Keyboard,
+  Undo2,
+  X,
+  Zap,
+} from "lucide-react";
 import { toast } from "sonner";
+import {
+  normalizeIntensity,
+  normalizeStudyMode,
+  normalizeLevel,
+  equalsInsensitive,
+} from "@/lib/normalizers";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { normalizeStudyMode, normalizeIntensity } from "@/lib/normalizers";
-import { deriveSystemStatus } from "@/lib/deriveStatus";
 
 export default function RecordReview() {
   const { recordUid } = useParams<{ recordUid: string }>();
@@ -23,11 +37,25 @@ export default function RecordReview() {
   const { records, updateRecord, addChangeLogEntry, currentUser, changeLog } = useData();
 
   const [record, setRecord] = useState<ProgrammeRecord | null>(null);
-  const [iframeError, setIframeError] = useState(false);
   const [unsavedChanges, setUnsavedChanges] = useState(false);
-  const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
-  const [isAutoSaving, setIsAutoSaving] = useState(false);
-  const autoSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [iframeError, setIframeError] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+
+  // Track if a field has been touched (to switch hourglass → decision icons)
+  const [touched, setTouched] = useState<{
+    title: boolean;
+    level: boolean;
+    degree: boolean;
+    mode: boolean;
+    intensity: boolean;
+  }>({
+    title: false,
+    level: false,
+    degree: false,
+    mode: false,
+    intensity: false,
+  });
+
   const previousRecordRef = useRef<ProgrammeRecord | null>(null);
 
   useEffect(() => {
@@ -35,58 +63,52 @@ export default function RecordReview() {
     if (found) {
       setRecord(found);
       setUnsavedChanges(false);
+      setTouched({ title: false, level: false, degree: false, mode: false, intensity: false });
+      setIframeError(false);
     } else {
       navigate("/");
     }
   }, [recordUid, records, navigate]);
 
-  // Reset iframe error when URL changes
-  useEffect(() => {
-    setIframeError(false);
-  }, [record?.extracted_url]);
-
-  // Auto-save functionality
-  const autoSave = useCallback(() => {
-    if (!record || !unsavedChanges) return;
-
-    setIsAutoSaving(true);
-    updateRecord(record.record_uid, {
-      ...record,
-      auditor: currentUser,
-      date_processed: new Date().toISOString(),
-    });
-
-    setTimeout(() => {
-      setIsAutoSaving(false);
-      setUnsavedChanges(false);
-      toast.success("Auto-saved", { duration: 1500 });
-    }, 300);
-  }, [record, unsavedChanges, updateRecord, currentUser]);
-
-  // Trigger auto-save after 2 seconds of inactivity
-  useEffect(() => {
-    if (unsavedChanges) {
-      if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
-      autoSaveTimeoutRef.current = setTimeout(() => {
-        autoSave();
-      }, 2000);
-    }
-    return () => {
-      if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
-    };
-  }, [unsavedChanges, autoSave]);
-
   const currentIndex = records.findIndex((r) => r.record_uid === recordUid);
   const hasNext = currentIndex < records.length - 1;
   const hasPrev = currentIndex > 0;
 
-  const handleFieldChange = (field: keyof ProgrammeRecord, value: any) => {
-    if (!record) return;
+  // Raw (normalized) values for preview/acceptance
+  const rawLevel = useMemo(() => (record ? normalizeLevel(record.types_) : "other"), [record]);
+  const rawMode = useMemo(() => (record ? normalizeStudyMode(record.study_mode) : "on_campus"), [record]);
+  const rawIntensity = useMemo(() => (record ? normalizeIntensity(record.intensity) : "unknown"), [record]);
+  const rawDegree = useMemo(() => record?.degree_type ?? "", [record]);
+  const rawTitle = record?.study_name ?? "";
 
-    const oldValue = record[field];
+  // Utility: change indicator near labels
+  const indicatorFor = (state: "hourglass" | "accepted" | "rejected" | "changed") => {
+    if (state === "hourglass") return <Hourglass className="h-4 w-4 text-muted-foreground" />;
+    if (state === "accepted") return <Check className="h-4 w-4 text-success" />;
+    if (state === "rejected") return <X className="h-4 w-4 text-destructive" />;
+    return <X className="h-4 w-4 text-destructive" />;
+  };
+
+  const setField = (
+    field: keyof ProgrammeRecord,
+    value: any,
+    markTouchedKey?: keyof typeof touched,
+    // optional: also set an OK boolean when we know which
+    okKey?: "title_ok" | "degree_ok" | "study_mode_ok" | "intensity_ok" | null,
+    okVal?: boolean | null,
+  ) => {
+    if (!record) return;
+    const oldValue = (record as any)[field];
     previousRecordRef.current = { ...record };
-    setRecord({ ...record, [field]: value });
+    let updated: ProgrammeRecord = { ...record, [field]: value };
+
+    if (okKey !== undefined && okKey !== null) {
+      (updated as any)[okKey] = okVal ?? null;
+    }
+
+    setRecord(updated);
     setUnsavedChanges(true);
+    if (markTouchedKey) setTouched((p) => ({ ...p, [markTouchedKey]: true }));
 
     if (oldValue !== value) {
       addChangeLogEntry({
@@ -98,52 +120,47 @@ export default function RecordReview() {
     }
   };
 
-  const handleUndo = () => {
-    if (previousRecordRef.current) {
-      setRecord(previousRecordRef.current);
-      setUnsavedChanges(true);
-      toast.success("Changes undone");
-    }
-  };
-
-  const handleToggleOk = (field: "title_ok" | "degree_ok" | "study_mode_ok" | "intensity_ok") => {
-    if (!record) return;
-    const newValue = !record[field];
-    handleFieldChange(field, newValue);
-    toast.success(newValue ? "Marked as OK" : "Marked as Not OK", { duration: 1500 });
-  };
-
-  const handleAcceptRaw = (field: "title" | "degree" | "mode" | "intensity") => {
+  // Accept / Reject rules:
+  // - Accept: mark *_ok = true (final stays empty/null).
+  // - Reject: mark *_ok = false (final stays empty/null).
+  // - Level's Accept/Reject map to user status correct/false_positive.
+  const accept = (field: "title" | "level" | "degree" | "mode" | "intensity") => {
     if (!record) return;
 
-    if (field === "title") {
-      handleFieldChange("final_title", record.study_name);
-    } else if (field === "degree") {
-      handleFieldChange("final_degree_code", record.degree_type);
-    } else if (field === "mode") {
-      handleFieldChange("final_study_mode", normalizeStudyMode(record.study_mode));
-    } else if (field === "intensity") {
-      handleFieldChange("final_intensity", normalizeIntensity(record.intensity));
+    if (field === "level") {
+      setField("status", "correct", "level");
+      toast.success("Type (Level) marked as correct");
+      return;
     }
 
-    toast.success(`${field.charAt(0).toUpperCase() + field.slice(1)} accepted`, { duration: 1500 });
+    if (field === "title") setField("final_title", null, "title", "title_ok", true);
+    if (field === "degree") setField("final_degree_code", null, "degree", "degree_ok", true);
+    if (field === "mode") setField("final_study_mode", null, "mode", "study_mode_ok", true);
+    if (field === "intensity") setField("final_intensity", null, "intensity", "intensity_ok", true);
+
+    toast.success(`Accepted ${field}`);
   };
 
-  const handleAcceptAllRaw = () => {
+  const reject = (field: "title" | "level" | "degree" | "mode" | "intensity") => {
     if (!record) return;
-    previousRecordRef.current = { ...record };
-    setRecord({
-      ...record,
-      final_title: record.study_name,
-      final_degree_code: record.degree_type,
-      final_study_mode: normalizeStudyMode(record.study_mode),
-      final_intensity: normalizeIntensity(record.intensity),
-    });
-    setUnsavedChanges(true);
-    toast.success("All fields set to raw (normalized)");
+
+    if (field === "level") {
+      setField("status", "false_positive", "level");
+      toast.success("Type (Level) marked as false positive");
+      return;
+    }
+
+    if (field === "title") setField("final_title", null, "title", "title_ok", false);
+    if (field === "degree") setField("final_degree_code", null, "degree", "degree_ok", false);
+    if (field === "mode") setField("final_study_mode", null, "mode", "study_mode_ok", false);
+    if (field === "intensity") setField("final_intensity", null, "intensity", "intensity_ok", false);
+
+    toast.success(`Rejected ${field}`);
   };
 
-  const handleSave = () => {
+  // When the user types/selects a new value in finals, we consider it a "change".
+  // We DON'T flip ok flags automatically; those come from Accept/Reject.
+  const save = () => {
     if (!record) return;
     updateRecord(record.record_uid, {
       ...record,
@@ -151,103 +168,198 @@ export default function RecordReview() {
       date_processed: new Date().toISOString(),
     });
     setUnsavedChanges(false);
-    toast.success("Record saved successfully");
+    toast.success("Saved");
   };
 
-  const handleSaveAndNext = () => {
-    handleSave();
-    if (hasNext) {
-      navigate(`/review/${records[currentIndex + 1].record_uid}`);
-    } else {
-      navigate("/");
-    }
-  };
+  const navigatePrev = () => hasPrev && navigate(`/review/${records[currentIndex - 1].record_uid}`);
+  const navigateNext = () => hasNext && navigate(`/review/${records[currentIndex + 1].record_uid}`);
 
-  const handlePrevious = () => {
-    if (hasPrev) {
-      navigate(`/review/${records[currentIndex - 1].record_uid}`);
-    }
-  };
-
-  // Keyboard shortcuts
+  // Keyboard shortcuts (help, navigation, accept/reject, save)
   useEffect(() => {
-    const handleKeyPress = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        if (e.key !== "Escape") return;
+    const handler = (e: KeyboardEvent) => {
+      const targetIsInput =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as any)?.isContentEditable;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        save();
+        return;
       }
 
-      switch (e.key.toLowerCase()) {
-        case "s":
-          e.preventDefault();
-          if (record) handleFieldChange("user_status", "correct" as UserStatus); // set reviewer confirmation
-          break;
-        case "1":
-          e.preventDefault();
-          handleToggleOk("title_ok");
-          break;
-        case "2":
-          e.preventDefault();
-          handleToggleOk("degree_ok");
-          break;
-        case "3":
-          e.preventDefault();
-          handleToggleOk("study_mode_ok");
-          break;
-        case "4":
-          e.preventDefault();
-          handleToggleOk("intensity_ok");
-          break;
-        case "a":
-          e.preventDefault();
-          handleAcceptAllRaw();
-          break;
-        case "n":
-          e.preventDefault();
-          handleSaveAndNext();
-          break;
-        case "b":
-          e.preventDefault();
-          handlePrevious();
-          break;
-        case "c":
-          e.preventDefault();
-          document.getElementById("comments")?.focus();
-          break;
+      if (targetIsInput) {
+        if (e.key === "Escape") (e.target as HTMLElement).blur();
+        return;
+      }
+
+      const k = e.key.toLowerCase();
+
+      if (k === "?") {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+        return;
+      }
+      if (k === "j") {
+        e.preventDefault();
+        navigateNext();
+        return;
+      }
+      if (k === "k") {
+        e.preventDefault();
+        navigatePrev();
+        return;
+      }
+
+      // Accept
+      if (k === "t") {
+        e.preventDefault();
+        accept("title");
+        return;
+      }
+      if (k === "l") {
+        e.preventDefault();
+        accept("level");
+        return;
+      }
+      if (k === "d") {
+        e.preventDefault();
+        accept("degree");
+        return;
+      }
+      if (k === "m") {
+        e.preventDefault();
+        accept("mode");
+        return;
+      }
+      if (k === "i") {
+        e.preventDefault();
+        accept("intensity");
+        return;
+      }
+
+      // Reject (Shift+key)
+      if (e.shiftKey && k === "t") {
+        e.preventDefault();
+        reject("title");
+        return;
+      }
+      if (e.shiftKey && k === "l") {
+        e.preventDefault();
+        reject("level");
+        return;
+      }
+      if (e.shiftKey && k === "d") {
+        e.preventDefault();
+        reject("degree");
+        return;
+      }
+      if (e.shiftKey && k === "m") {
+        e.preventDefault();
+        reject("mode");
+        return;
+      }
+      if (e.shiftKey && k === "i") {
+        e.preventDefault();
+        reject("intensity");
+        return;
+      }
+
+      if (k === "s") {
+        e.preventDefault();
+        save();
+        return;
       }
     };
 
-    window.addEventListener("keydown", handleKeyPress);
-    return () => window.removeEventListener("keydown", handleKeyPress);
-  }, [record, currentIndex]);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [record]);
 
-  if (!record) {
-    return <div className="p-8">Loading...</div>;
-  }
+  if (!record) return <div className="p-8">Loading...</div>;
 
-  // --- Derivation Preview helpers ---
-  const derivedPreview = deriveSystemStatus(record);
-  const prettyField = (f: string) =>
-    ({
-      final_title: "Title",
-      final_degree_code: "Degree",
-      final_study_mode: "Study Mode",
-      final_intensity: "Intensity",
-      final_url: "URL",
-    } as Record<string, string>)[f] || f;
+  // Determine state for the label indicators
+  const titleState =
+    record.title_ok === true
+      ? "accepted"
+      : record.title_ok === false || (record.final_title && !equalsInsensitive(record.final_title, rawTitle))
+        ? "changed"
+        : "hourglass";
 
-  const reasonText =
-    derivedPreview.reason === "duplicate_link"
-      ? "Linked as duplicate"
-      : derivedPreview.reason === "finals_differ"
-        ? "Final fields differ from normalized raw"
-        : derivedPreview.reason === "finals_equal_raw"
-          ? "Finals equal normalized raw"
-          : "No user status selected";
+  const degreeState =
+    record.degree_ok === true
+      ? "accepted"
+      : record.degree_ok === false || (record.final_degree_code && !equalsInsensitive(record.final_degree_code, rawDegree))
+        ? "changed"
+        : "hourglass";
 
-  const recordChanges = [...changeLog]
-    .filter((c) => c.record_uid === record.record_uid)
-    .sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp))
-    .slice(0, 5);
+  const modeState =
+    record.study_mode_ok === true
+      ? "accepted"
+      : record.study_mode_ok === false || (record.final_study_mode && record.final_study_mode !== rawMode)
+        ? "changed"
+        : "hourglass";
+
+  const intensityState =
+    record.intensity_ok === true
+      ? "accepted"
+      : record.intensity_ok === false || (record.final_intensity && record.final_intensity !== rawIntensity)
+        ? "changed"
+        : "hourglass";
+
+  const levelState =
+    record.status === "correct"
+      ? "accepted"
+      : record.status === "false_positive"
+        ? "rejected"
+        : "hourglass";
+
+  // Derivation Preview helpers
+  type PillState = "grey" | "green" | "orange";
+  const greenPill = "px-2 py-1 rounded bg-success/10 text-success";
+  const orangePill = "px-2 py-1 rounded bg-warning/10 text-warning";
+  const greyPill = "px-2 py-1 rounded bg-muted text-foreground/80";
+
+  const previewRow = (
+    label: string,
+    rawVal: string,
+    finalVal: string | Level | StudyMode | Intensity | null | undefined,
+    accepted: boolean,
+    rejected: boolean,
+  ) => {
+    // If we have a final that differs from raw → show both with arrow
+    const isChanged = finalVal != null && String(finalVal) !== String(rawVal);
+
+    if (isChanged) {
+      return (
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-[140px] text-muted-foreground">{label}</div>
+          <div className="flex items-center gap-2">
+            <span className={`${orangePill} line-through`}>{String(rawVal)}</span>
+            <ArrowTo className="h-4 w-4 text-muted-foreground" />
+            <span className={greenPill}>{String(finalVal)}</span>
+          </div>
+        </div>
+      );
+    }
+
+    // No final OR final equals raw → single pill with color:
+    // - accepted → green, raw shown
+    // - rejected → orange + strikethrough, raw shown
+    // - untouched → grey, raw shown
+    let cls: string = greyPill;
+    if (accepted) cls = greenPill;
+    if (rejected) cls = `${orangePill} line-through`;
+
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-[140px] text-muted-foreground">{label}</div>
+        <div className={cls}>{String(rawVal)}</div>
+      </div>
+    );
+  };
+
+  const recordChanges = changeLog.filter((c) => c.record_uid === record.record_uid).slice(0, 5);
 
   return (
     <div className="min-h-screen bg-background">
@@ -268,132 +380,225 @@ export default function RecordReview() {
             </div>
 
             <div className="flex items-center gap-2">
-              <StatusBadge status={record.status} />
               {unsavedChanges && (
                 <Badge variant="outline" className="animate-fade-in">
                   Unsaved
                 </Badge>
               )}
-              {isAutoSaving && (
-                <Badge variant="secondary" className="animate-fade-in">
-                  Auto-saving...
-                </Badge>
-              )}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="sm" onClick={() => setShowShortcuts((s) => !s)}>
+                    <Keyboard className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Keyboard Shortcuts</TooltipContent>
+              </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setShowKeyboardShortcuts(!showKeyboardShortcuts)}
+                    onClick={() => previousRecordRef.current && setRecord(previousRecordRef.current)}
+                    disabled={!previousRecordRef.current}
                   >
-                    <Keyboard className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle keyboard shortcuts</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="sm" onClick={handleUndo} disabled={!previousRecordRef.current}>
                     <Undo2 className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>Undo last change</TooltipContent>
               </Tooltip>
-              <Button variant="outline" size="sm" onClick={handlePrevious} disabled={!hasPrev}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => hasPrev && navigate(`/review/${records[currentIndex - 1].record_uid}`)}
+                disabled={!hasPrev}
+              >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <span className="text-sm text-muted-foreground">
                 {currentIndex + 1} / {records.length}
               </span>
-              <Button variant="outline" size="sm" onClick={handleSaveAndNext} disabled={!hasNext}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => hasNext && navigate(`/review/${records[currentIndex + 1].record_uid}`)}
+                disabled={!hasNext}
+              >
                 <ArrowRight className="h-4 w-4" />
               </Button>
-              <Button onClick={handleSave} disabled={!unsavedChanges}>
-                <Save className="h-4 w-4 mr-2" />
-                Save
-              </Button>
-              <Button variant="default" onClick={handleSaveAndNext}>
-                Save & Next (N)
-              </Button>
+              <Button onClick={save}>Save</Button>
             </div>
           </div>
         </div>
       </header>
 
       <main className="container mx-auto px-6 py-6">
-        {/* Keyboard Shortcuts Panel */}
-        {showKeyboardShortcuts && (
-          <Card className="mb-6 border-primary animate-fade-in">
+        {/* Keyboard Shortcuts */}
+        {showShortcuts && (
+          <Card className="mb-6 border-primary">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Keyboard className="h-5 w-5" />
+                <HelpCircle className="h-5 w-5" />
                 Keyboard Shortcuts
               </CardTitle>
             </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">S</Badge>
-                  <span>Set User Status: Correct</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">1-4</Badge>
-                  <span>Toggle OK</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">A</Badge>
-                  <span>Accept All Raw</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">N</Badge>
-                  <span>Save & Next</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">B</Badge>
-                  <span>Previous</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">C</Badge>
-                  <span>Focus Comments</span>
-                </div>
+            <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+              <div>
+                <Badge variant="secondary">J</Badge> Next • <Badge variant="secondary">K</Badge> Prev
+              </div>
+              <div>
+                <Badge variant="secondary">T</Badge> Accept Title •{" "}
+                <Badge variant="secondary">L</Badge> Accept Level
+              </div>
+              <div>
+                <Badge variant="secondary">D</Badge> Accept Degree •{" "}
+                <Badge variant="secondary">M</Badge> Accept Mode •{" "}
+                <Badge variant="secondary">I</Badge> Accept Intensity
+              </div>
+              <div>
+                <Badge variant="secondary">Shift+T/D/L/M/I</Badge> Reject field
+              </div>
+              <div>
+                <Badge variant="secondary">S</Badge> Save •{" "}
+                <Badge variant="secondary">⌘/Ctrl+S</Badge> Save
               </div>
             </CardContent>
           </Card>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Left Panel - Record Details */}
+          {/* Left column */}
           <div className="space-y-6">
-            {/* Derivation Preview (new) */}
-            <Card className="animate-fade-in">
+            {/* Type Approval */}
+            <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  Derivation Preview
-                  <Badge variant="outline">{derivedPreview.status}</Badge>
-                </CardTitle>
+                <CardTitle>Type Approval</CardTitle>
               </CardHeader>
-              <CardContent>
-                {derivedPreview.status === "corrected" ? (
-                  <>
-                    <p className="text-sm text-muted-foreground mb-2">
-                      Changes triggering <span className="font-medium">corrected</span>:
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {derivedPreview.corrections.map((f) => (
-                        <Badge key={f} variant="secondary">
-                          {prettyField(f)}
-                        </Badge>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Reason: <span className="font-medium">{reasonText}</span>
-                  </p>
-                )}
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <Label>User Status</Label>
+                    <Select value={record.status} onValueChange={(v) => setField("status", v as Status)}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unreviewed">Unreviewed</SelectItem>
+                        <SelectItem value="correct">Correct</SelectItem>
+                        <SelectItem value="false_positive">False Positive</SelectItem>
+                        <SelectItem value="broken_url">Broken URL</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <Button onClick={save} className="w-full">
+                    Save
+                  </Button>
+                </div>
               </CardContent>
             </Card>
 
+            {/* Type & Degree */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Type & Degree</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {/* Level */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="flex items-center gap-2">
+                      Type (Level)
+                      {indicatorFor(levelState as any)}
+                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => accept("level")}
+                        className="text-success opacity-80 hover:opacity-100 hover:bg-success/20"
+                      >
+                        <Zap className="h-3 w-3 mr-1" />
+                        Accept
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => reject("level")}
+                        className="text-destructive opacity-80 hover:opacity-100 hover:bg-destructive/20"
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="text-sm p-2 rounded bg-muted">
+                    <span className="text-muted-foreground">Raw: </span>
+                    <span>{rawLevel}</span>
+                  </div>
+                  {/* Final level is only for corrections; empty otherwise */}
+                  <Select
+                    value={record.final_level ?? undefined}
+                    onValueChange={(v) => {
+                      setTouched((t) => ({ ...t, level: true }));
+                      setField("final_level", v as Level);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Set corrected level (optional)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="bachelor">Bachelor</SelectItem>
+                      <SelectItem value="master">Master</SelectItem>
+                      <SelectItem value="other">Other</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {/* Degree Abbreviation */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="flex items-center gap-2">
+                      Degree Abbreviation
+                      {indicatorFor(degreeState as any)}
+                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => accept("degree")}
+                        className="text-success opacity-80 hover:opacity-100 hover:bg-success/20"
+                      >
+                        <Zap className="h-3 w-3 mr-1" />
+                        Accept
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => reject("degree")}
+                        className="text-destructive opacity-80 hover:opacity-100 hover:bg-destructive/20"
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="text-sm p-2 rounded bg-muted">
+                    <span className="text-muted-foreground">Raw: </span>
+                    <span>{rawDegree}</span>
+                  </div>
+                  <Input
+                    value={record.final_degree_code ?? ""}
+                    onChange={(e) => {
+                      setTouched((t) => ({ ...t, degree: true }));
+                      setField("final_degree_code", e.target.value || null);
+                    }}
+                    placeholder="Set corrected degree (optional, e.g., BSc → BEng)"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Field Validation */}
             <Card>
               <CardHeader>
                 <CardTitle>Field Validation</CardTitle>
@@ -404,92 +609,40 @@ export default function RecordReview() {
                   <div className="flex items-center justify-between">
                     <Label className="flex items-center gap-2">
                       Title
-                      {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">1</Badge>}
+                      {indicatorFor(titleState as any)}
                     </Label>
-                    <div className="flex items-center gap-2">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("title")}>
-                            <Zap className="h-3 w-3 mr-1" />
-                            Accept Raw
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Copy raw value to final</TooltipContent>
-                      </Tooltip>
+                    <div className="flex items-center gap-1">
                       <Button
                         size="sm"
-                        variant={record.title_ok ? "default" : "outline"}
-                        onClick={() => handleToggleOk("title_ok")}
-                        className={record.title_ok ? "bg-success hover:bg-success/90 transition-all" : "transition-all"}
+                        variant="ghost"
+                        onClick={() => accept("title")}
+                        className="text-success opacity-80 hover:opacity-100 hover:bg-success/20"
                       >
-                        {record.title_ok ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
-                      </Button>
-                    </div>
-                  </div>
-                  <div
-                    className={`text-sm p-2 rounded ${record.final_title !== record.study_name ? "bg-warning/10 border border-warning/20" : "bg-muted"
-                      }`}
-                  >
-                    <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_title !== record.study_name ? "font-medium" : ""}>
-                      {record.study_name}
-                    </span>
-                  </div>
-                  <Input
-                    value={record.final_title}
-                    onChange={(e) => handleFieldChange("final_title", e.target.value)}
-                    placeholder="Final title"
-                    className={record.final_title !== record.study_name ? "border-warning" : ""}
-                  />
-                </div>
-
-                {/* Degree */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="flex items-center gap-2">
-                      Degree
-                      {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">2</Badge>}
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("degree")}>
                         <Zap className="h-3 w-3 mr-1" />
-                        Accept Raw
+                        Accept
                       </Button>
                       <Button
                         size="sm"
-                        variant={record.degree_ok ? "default" : "outline"}
-                        onClick={() => handleToggleOk("degree_ok")}
-                        className={record.degree_ok ? "bg-success hover:bg-success/90 transition-all" : "transition-all"}
+                        variant="ghost"
+                        onClick={() => reject("title")}
+                        className="text-destructive opacity-80 hover:opacity-100 hover:bg-destructive/20"
                       >
-                        {record.degree_ok ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+                        Reject
                       </Button>
                     </div>
                   </div>
-                  <div
-                    className={`text-sm p-2 rounded ${record.final_degree_code !== record.degree_type ? "bg-warning/10 border border-warning/20" : "bg-muted"
-                      }`}
-                  >
+                  <div className="text-sm p-2 rounded bg-muted">
                     <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_degree_code !== record.degree_type ? "font-medium" : ""}>
-                      {record.degree_type}
-                    </span>
+                    <span>{rawTitle}</span>
                   </div>
                   <Input
-                    value={record.final_degree_code}
-                    onChange={(e) => handleFieldChange("final_degree_code", e.target.value)}
-                    placeholder="Final degree code"
-                    className={record.final_degree_code !== record.degree_type ? "border-warning" : ""}
+                    value={record.final_title ?? ""}
+                    onChange={(e) => {
+                      setTouched((t) => ({ ...t, title: true }));
+                      setField("final_title", e.target.value || null);
+                    }}
+                    placeholder="Set corrected title (optional)"
                   />
-                  <Select value={record.final_level} onValueChange={(v) => handleFieldChange("final_level", v as Level)}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="bachelor">Bachelor</SelectItem>
-                      <SelectItem value="master">Master</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
-                    </SelectContent>
-                  </Select>
                 </div>
 
                 {/* Study Mode */}
@@ -497,38 +650,41 @@ export default function RecordReview() {
                   <div className="flex items-center justify-between">
                     <Label className="flex items-center gap-2">
                       Study Mode
-                      {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">3</Badge>}
+                      {indicatorFor(modeState as any)}
                     </Label>
-                    <div className="flex items-center gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("mode")}>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => accept("mode")}
+                        className="text-success opacity-80 hover:opacity-100 hover:bg-success/20"
+                      >
                         <Zap className="h-3 w-3 mr-1" />
-                        Accept Raw
+                        Accept
                       </Button>
                       <Button
                         size="sm"
-                        variant={record.study_mode_ok ? "default" : "outline"}
-                        onClick={() => handleToggleOk("study_mode_ok")}
-                        className={record.study_mode_ok ? "bg-success hover:bg-success/90 transition-all" : "transition-all"}
+                        variant="ghost"
+                        onClick={() => reject("mode")}
+                        className="text-destructive opacity-80 hover:opacity-100 hover:bg-destructive/20"
                       >
-                        {record.study_mode_ok ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+                        Reject
                       </Button>
                     </div>
                   </div>
-                  <div
-                    className={`text-sm p-2 rounded ${record.final_study_mode !== record.study_mode ? "bg-warning/10 border border-warning/20" : "bg-muted"
-                      }`}
-                  >
+                  <div className="text-sm p-2 rounded bg-muted">
                     <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_study_mode !== record.study_mode ? "font-medium" : ""}>
-                      {record.study_mode}
-                    </span>
+                    <span>{record.study_mode}</span>
                   </div>
                   <Select
-                    value={record.final_study_mode}
-                    onValueChange={(v) => handleFieldChange("final_study_mode", v as StudyMode)}
+                    value={record.final_study_mode ?? undefined}
+                    onValueChange={(v) => {
+                      setTouched((t) => ({ ...t, mode: true }));
+                      setField("final_study_mode", v as StudyMode);
+                    }}
                   >
-                    <SelectTrigger className={record.final_study_mode !== record.study_mode ? "border-warning" : ""}>
-                      <SelectValue />
+                    <SelectTrigger>
+                      <SelectValue placeholder="Set corrected mode (optional)" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="on_campus">On Campus</SelectItem>
@@ -543,35 +699,41 @@ export default function RecordReview() {
                   <div className="flex items-center justify-between">
                     <Label className="flex items-center gap-2">
                       Intensity
-                      {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">4</Badge>}
+                      {indicatorFor(intensityState as any)}
                     </Label>
-                    <div className="flex items-center gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("intensity")}>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => accept("intensity")}
+                        className="text-success opacity-80 hover:opacity-100 hover:bg-success/20"
+                      >
                         <Zap className="h-3 w-3 mr-1" />
-                        Accept Raw
+                        Accept
                       </Button>
                       <Button
                         size="sm"
-                        variant={record.intensity_ok ? "default" : "outline"}
-                        onClick={() => handleToggleOk("intensity_ok")}
-                        className={record.intensity_ok ? "bg-success hover:bg-success/90 transition-all" : "transition-all"}
+                        variant="ghost"
+                        onClick={() => reject("intensity")}
+                        className="text-destructive opacity-80 hover:opacity-100 hover:bg-destructive/20"
                       >
-                        {record.intensity_ok ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+                        Reject
                       </Button>
                     </div>
                   </div>
-                  <div
-                    className={`text-sm p-2 rounded ${record.final_intensity !== record.intensity ? "bg-warning/10 border border-warning/20" : "bg-muted"
-                      }`}
-                  >
+                  <div className="text-sm p-2 rounded bg-muted">
                     <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_intensity !== record.intensity ? "font-medium" : ""}>
-                      {record.intensity}
-                    </span>
+                    <span>{record.intensity}</span>
                   </div>
-                  <Select value={record.final_intensity} onValueChange={(v) => handleFieldChange("final_intensity", v as Intensity)}>
-                    <SelectTrigger className={record.final_intensity !== record.intensity ? "border-warning" : ""}>
-                      <SelectValue />
+                  <Select
+                    value={record.final_intensity ?? undefined}
+                    onValueChange={(v) => {
+                      setTouched((t) => ({ ...t, intensity: true }));
+                      setField("final_intensity", v as Intensity);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Set corrected intensity (optional)" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="full_time">Full Time</SelectItem>
@@ -581,123 +743,92 @@ export default function RecordReview() {
                     </SelectContent>
                   </Select>
                 </div>
-
-                <Button variant="outline" onClick={handleAcceptAllRaw} className="w-full hover-scale">
-                  <Zap className="h-4 w-4 mr-2" />
-                  Accept All Raw Values {showKeyboardShortcuts && "(A)"}
-                </Button>
               </CardContent>
             </Card>
 
+            {/* Notes */}
             <Card>
               <CardHeader>
-                <CardTitle>Review Details</CardTitle>
+                <CardTitle>Review Notes</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {/* User Status (new) */}
                 <div className="space-y-2">
-                  <Label>User Status</Label>
-                  <Select
-                    value={record.user_status ?? ""}
-                    onValueChange={(v) => handleFieldChange("user_status", (v || null) as UserStatus | null)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select user status..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="broken_study_url">Broken study URL</SelectItem>
-                      <SelectItem value="false_positive">False positive type</SelectItem>
-                      <SelectItem value="correct">Correct</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Legacy Status control (read-only preview) */}
-                <div className="space-y-2">
-                  <Label>System Status (read-only, derived)</Label>
-                  <Input value={record.status} readOnly />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="comments">Comments (C)</Label>
+                  <Label htmlFor="comments">Comments</Label>
                   <Textarea
                     id="comments"
                     value={record.comments}
-                    onChange={(e) => handleFieldChange("comments", e.target.value)}
+                    onChange={(e) => setField("comments", e.target.value)}
                     placeholder="Add review comments..."
                     rows={4}
                   />
                 </div>
-
                 <div className="space-y-2">
                   <Label htmlFor="db_id">ID if already in DB</Label>
                   <Input
                     id="db_id"
                     value={record.id_if_already_in_db}
-                    onChange={(e) => handleFieldChange("id_if_already_in_db", e.target.value)}
+                    onChange={(e) => setField("id_if_already_in_db", e.target.value)}
                     placeholder="Enter database ID..."
                   />
                 </div>
               </CardContent>
             </Card>
+          </div>
 
-            <Card>
+          {/* Right column: Derivation Preview + Web Page */}
+          <div className="space-y-6">
+            {/* Derivation Preview (live) */}
+            <Card className="animate-fade-in">
               <CardHeader>
-                <CardTitle>AI Assists</CardTitle>
+                <CardTitle>Derivation Preview (live)</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Title Similarity</Label>
-                  <div className="flex items-center gap-3">
-                    <Progress value={record.assist_title_similarity} className="flex-1" />
-                    <span className="text-sm font-medium">{record.assist_title_similarity}%</span>
-                  </div>
+              <CardContent className="space-y-3 text-sm">
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground">User Status:</span>
+                  <Badge variant="secondary">{record.status}</Badge>
                 </div>
 
-                {record.assist_degree_suggestion && (
-                  <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
-                    <div className="text-sm">
-                      <div className="font-medium">Degree Suggestion</div>
-                      <div className="text-muted-foreground">{record.assist_degree_suggestion}</div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleFieldChange("final_degree_code", record.assist_degree_suggestion)}
-                    >
-                      Accept
-                    </Button>
-                  </div>
-                )}
+                <div className="space-y-2">
+                  {previewRow(
+                    "Type (Level)",
+                    String(rawLevel),
+                    record.final_level ?? null,
+                    record.status === "correct",
+                    record.status === "false_positive",
+                  )}
+                  {previewRow(
+                    "Title",
+                    rawTitle,
+                    record.final_title ?? null,
+                    record.title_ok === true,
+                    record.title_ok === false,
+                  )}
+                  {previewRow(
+                    "Degree",
+                    rawDegree,
+                    record.final_degree_code ?? null,
+                    record.degree_ok === true,
+                    record.degree_ok === false,
+                  )}
+                  {previewRow(
+                    "Mode",
+                    String(record.study_mode),
+                    record.final_study_mode ?? null,
+                    record.study_mode_ok === true,
+                    record.study_mode_ok === false,
+                  )}
+                  {previewRow(
+                    "Intensity",
+                    String(record.intensity),
+                    record.final_intensity ?? null,
+                    record.intensity_ok === true,
+                    record.intensity_ok === false,
+                  )}
+                </div>
               </CardContent>
             </Card>
 
-            {recordChanges.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Recent Changes</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    {recordChanges.map((change, idx) => (
-                      <div key={idx} className="text-sm border-l-2 border-primary pl-3 py-1">
-                        <div className="font-medium">{change.field}</div>
-                        <div className="text-muted-foreground">
-                          {change.old_value} → {change.new_value}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {change.user} • {new Date(change.timestamp).toLocaleString()}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
-
-          {/* Right Panel - Web Page */}
-          <div className="space-y-6">
+            {/* Web Page */}
             <Card className="h-[calc(100vh-200px)] flex flex-col">
               <CardHeader>
                 <div className="flex items-center justify-between">
@@ -708,14 +839,10 @@ export default function RecordReview() {
                     rel="noopener noreferrer"
                     className="text-sm text-primary hover:underline flex items-center gap-1"
                   >
-                    Open in new tab
-                    <ExternalLink className="h-3 w-3" />
+                    Open in new tab <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
                 <div className="text-sm text-muted-foreground truncate">{record.extracted_url}</div>
-                {record.http_status && (
-                  <Badge variant={record.http_status === "200" ? "default" : "destructive"}>HTTP {record.http_status}</Badge>
-                )}
               </CardHeader>
               <CardContent className="flex-1 p-0">
                 {!iframeError ? (
@@ -729,42 +856,12 @@ export default function RecordReview() {
                   <div className="h-full flex items-center justify-center bg-muted text-muted-foreground">
                     <div className="text-center space-y-2">
                       <p>Unable to display page in iframe</p>
-                      <p className="text-sm">(Content Security Policy restriction)</p>
                       <Button variant="outline" onClick={() => window.open(record.extracted_url, "_blank")}>
-                        <ExternalLink className="h-4 w-4 mr-2" />
                         Open in New Tab
                       </Button>
                     </div>
                   </div>
                 )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Keyboard Shortcuts</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div>
-                    <kbd className="px-2 py-1 bg-muted rounded">S</kbd> Set User Status: Correct
-                  </div>
-                  <div>
-                    <kbd className="px-2 py-1 bg-muted rounded">1-4</kbd> Toggle OK Flags
-                  </div>
-                  <div>
-                    <kbd className="px-2 py-1 bg-muted rounded">A</kbd> Accept All Raw
-                  </div>
-                  <div>
-                    <kbd className="px-2 py-1 bg-muted rounded">N</kbd> Save & Next
-                  </div>
-                  <div>
-                    <kbd className="px-2 py-1 bg-muted rounded">B</kbd> Previous Record
-                  </div>
-                  <div>
-                    <kbd className="px-2 py-1 bg-muted rounded">C</kbd> Focus Comments
-                  </div>
-                </div>
               </CardContent>
             </Card>
           </div>

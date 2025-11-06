@@ -12,36 +12,67 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FileDown, Search } from "lucide-react";
 import { ImportDialog } from "./ImportDialog";
 import { toast } from "sonner";
-import { labelize } from "@/lib/normalizers";
 
 export function ReviewQueue() {
   const navigate = useNavigate();
   const { records, exportRecords, bulkUpdateRecords } = useData();
+
   const [selectedRecords, setSelectedRecords] = useState<Set<string>>(new Set());
   const [searchTerm, setSearchTerm] = useState("");
   const [filterOrg, setFilterOrg] = useState<string>("all");
   const [filterCountry, setFilterCountry] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<Status | "all">("all");
+  const [filterLevel, setFilterLevel] = useState<string>("all");
+  const [filterDegree, setFilterDegree] = useState<string>("all");
 
-  // Get unique values for filters
   const uniqueOrgs = useMemo(() => Array.from(new Set(records.map((r) => r.main_org_name))).sort(), [records]);
   const uniqueCountries = useMemo(() => Array.from(new Set(records.map((r) => r.main_org_country))).sort(), [records]);
 
-  // Filter records
+  // For filters, prefer final_* when present, otherwise raw
+  const uniqueLevels = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          records
+            .map((r) => (r.final_level ?? (r.types_ as any)))
+            .filter(Boolean)
+        )
+      ).sort(),
+    [records]
+  );
+
+  const uniqueDegrees = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          records
+            .map((r) => r.final_degree_code ?? r.degree_type)
+            .filter(Boolean)
+        )
+      ).sort(),
+    [records]
+  );
+
   const filteredRecords = useMemo(() => {
     return records.filter((record) => {
+      const effectiveLevel = record.final_level ?? (record.types_ as any);
+      const effectiveDegree = record.final_degree_code ?? record.degree_type;
+
       const matchesSearch =
         searchTerm === "" ||
         record.study_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        record.main_org_name.toLowerCase().includes(searchTerm.toLowerCase());
+        record.main_org_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (effectiveDegree || "").toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchesOrg = filterOrg === "all" || record.main_org_name === filterOrg;
       const matchesCountry = filterCountry === "all" || record.main_org_country === filterCountry;
       const matchesStatus = filterStatus === "all" || record.status === filterStatus;
+      const matchesLevel = filterLevel === "all" || effectiveLevel === filterLevel;
+      const matchesDegree = filterDegree === "all" || effectiveDegree === filterDegree;
 
-      return matchesSearch && matchesOrg && matchesCountry && matchesStatus;
+      return matchesSearch && matchesOrg && matchesCountry && matchesStatus && matchesLevel && matchesDegree;
     });
-  }, [records, searchTerm, filterOrg, filterCountry, filterStatus]);
+  }, [records, searchTerm, filterOrg, filterCountry, filterStatus, filterLevel, filterDegree]);
 
   const handleSelectAll = () => {
     if (selectedRecords.size === filteredRecords.length) {
@@ -52,10 +83,9 @@ export function ReviewQueue() {
   };
 
   const handleSelectRecord = (recordUid: string) => {
-    const newSelected = new Set(selectedRecords);
-    if (newSelected.has(recordUid)) newSelected.delete(recordUid);
-    else newSelected.add(recordUid);
-    setSelectedRecords(newSelected);
+    const next = new Set(selectedRecords);
+    next.has(recordUid) ? next.delete(recordUid) : next.add(recordUid);
+    setSelectedRecords(next);
   };
 
   const handleBulkStatusUpdate = (status: Status) => {
@@ -92,8 +122,8 @@ export function ReviewQueue() {
         </CardHeader>
         <CardContent>
           {/* Filters */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-            <div className="relative">
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-4 mb-6">
+            <div className="relative md:col-span-2">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search programmes..."
@@ -138,13 +168,37 @@ export function ReviewQueue() {
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="unreviewed">Unreviewed</SelectItem>
-                <SelectItem value="verified">Verified</SelectItem>
-                <SelectItem value="corrected">Corrected</SelectItem>
-                <SelectItem value="unreachable">Unreachable</SelectItem>
-                <SelectItem value="needs_followup">Needs Follow-up</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
-                <SelectItem value="duplicate">Duplicate</SelectItem>
-                <SelectItem value="out_of_scope">Out of Scope</SelectItem>
+                <SelectItem value="correct">Correct</SelectItem>
+                <SelectItem value="false_positive">False Positive</SelectItem>
+                <SelectItem value="broken_url">Broken URL</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select value={filterLevel} onValueChange={setFilterLevel}>
+              <SelectTrigger>
+                <SelectValue placeholder="Level" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Levels</SelectItem>
+                {uniqueLevels.map((lvl) => (
+                  <SelectItem key={String(lvl)} value={String(lvl)}>
+                    {String(lvl)[0].toUpperCase() + String(lvl).slice(1)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={filterDegree} onValueChange={setFilterDegree}>
+              <SelectTrigger>
+                <SelectValue placeholder="Degree" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Degrees</SelectItem>
+                {uniqueDegrees.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -153,11 +207,14 @@ export function ReviewQueue() {
           {selectedRecords.size > 0 && (
             <div className="mb-4 p-4 bg-muted rounded-lg flex items-center gap-4">
               <span className="text-sm font-medium">{selectedRecords.size} selected</span>
-              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("unreachable")}>
-                Mark Unreachable
+              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("correct")}>
+                Mark Correct
               </Button>
-              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("needs_followup")}>
-                Needs Follow-up
+              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("false_positive")}>
+                Mark False Positive
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("broken_url")}>
+                Mark Broken URL
               </Button>
             </div>
           )}
@@ -176,7 +233,7 @@ export function ReviewQueue() {
                   <TableHead>Organization</TableHead>
                   <TableHead>Study Name</TableHead>
                   <TableHead>Degree</TableHead>
-                  <TableHead>Mode</TableHead>
+                  <TableHead>Level</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Domain</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -190,40 +247,43 @@ export function ReviewQueue() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredRecords.map((record) => (
-                    <TableRow key={record.record_uid}>
-                      <TableCell>
-                        <Checkbox
-                          checked={selectedRecords.has(record.record_uid)}
-                          onCheckedChange={() => handleSelectRecord(record.record_uid)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium">{record.main_org_name}</div>
-                        <div className="text-sm text-muted-foreground">{record.main_org_country}</div>
-                      </TableCell>
-                      <TableCell className="max-w-xs truncate">{record.study_name}</TableCell>
-                      <TableCell>{record.degree_type}</TableCell>
-                      <TableCell className="capitalize">{labelize(record.study_mode)}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={record.status} />
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{getDomain(record.extracted_url)}</TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" onClick={() => navigate(`/review/${record.record_uid}`)} className="hover-scale">
-                          Review
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  filteredRecords.map((record) => {
+                    const effectiveLevel = record.final_level ?? (record.types_ as any);
+                    const effectiveDegree = record.final_degree_code ?? record.degree_type;
+
+                    return (
+                      <TableRow key={record.record_uid}>
+                        <TableCell>
+                          <Checkbox
+                            checked={selectedRecords.has(record.record_uid)}
+                            onCheckedChange={() => handleSelectRecord(record.record_uid)}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium">{record.main_org_name}</div>
+                          <div className="text-sm text-muted-foreground">{record.main_org_country}</div>
+                        </TableCell>
+                        <TableCell className="max-w-xs truncate">{record.study_name}</TableCell>
+                        <TableCell>{effectiveDegree}</TableCell>
+                        <TableCell className="capitalize">{effectiveLevel ?? ""}</TableCell>
+                        <TableCell>
+                          <StatusBadge status={record.status} />
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{getDomain(record.extracted_url)}</TableCell>
+                        <TableCell className="text-right">
+                          <Button size="sm" onClick={() => navigate(`/review/${record.record_uid}`)} className="hover-scale">
+                            Review
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
           </div>
 
-          <div className="mt-4 text-sm text-muted-foreground">
-            Showing {filteredRecords.length} of {records.length} records
-          </div>
+          <div className="mt-4 text-sm text-muted-foreground">Showing {filteredRecords.length} of {records.length} records</div>
         </CardContent>
       </Card>
     </div>

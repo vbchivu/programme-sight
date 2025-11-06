@@ -1,44 +1,37 @@
-import type { StudyMode, Intensity, Level, Status } from "@/types/programme";
+import { Intensity, Level, StudyMode } from "@/types/programme";
 
-export const normalizeStudyMode = (raw: string): StudyMode => {
-    const s = (raw || "").toLowerCase();
-    if (s.includes("online") || s.includes("distance") || s.includes("remote")) return "online";
-    if (s.includes("hybrid") || s.includes("blended") || s.includes("mixed")) return "hybrid";
-    if (s.includes("face-to-face") || s.includes("face to face") || s.includes("campus") || s.includes("in-person")) return "on_campus";
-    return "on_campus";
-};
+/** Case/whitespace-insensitive equality (null-safe). */
+export function equalsInsensitive(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (a == null || b == null) return false;
+  return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
 
-export const normalizeIntensity = (raw: string): Intensity => {
-    const s = (raw || "").toLowerCase();
-    if (s.includes("full")) return "full_time";
-    if (s.includes("part")) return "part_time";
-    if (s.includes("mixed")) return "mixed";
-    return "unknown";
-};
+/** Normalize raw study mode strings to enum. */
+export function normalizeStudyMode(raw: string | null | undefined): StudyMode {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return "on_campus";
+  if (["on_campus", "on campus", "campus", "face-to-face", "face to face", "f2f"].includes(s)) return "on_campus";
+  if (["online", "distance", "distance learning", "remote", "e-learning", "elearning"].includes(s)) return "online";
+  if (["hybrid", "blended", "mixed_mode", "mixed mode"].includes(s)) return "hybrid";
+  return "on_campus";
+}
 
-export const normalizeLevel = (raw: string): Level => {
-    const s = (raw || "").toLowerCase().trim();
-    if (s.includes("bachelor") || ["bsc", "ba", "beng", "btech"].includes(s)) return "bachelor";
-    if (s.includes("master") || ["msc", "ma", "meng", "mres"].includes(s)) return "master";
-    return "other";
-};
+/** Normalize raw intensity strings to enum. */
+export function normalizeIntensity(raw: string | null | undefined): Intensity {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return "unknown";
+  if (["full_time", "full-time", "full time", "ft"].includes(s)) return "full_time";
+  if (["part_time", "part-time", "part time", "pt"].includes(s)) return "part_time";
+  if (["mixed", "both", "varied", "hybrid"].includes(s)) return "mixed";
+  if (["unknown", "tbd", "n/a", "na"].includes(s)) return "unknown";
+  return "unknown";
+}
 
-export const coerceBool = (v: unknown) => {
-    if (typeof v === "boolean") return v;
-    const s = String(v ?? "").trim().toLowerCase();
-    return s === "true" || s === "1" || s === "yes";
-};
-
-export const coerceStatus = (v: unknown): Status => {
-    const s = String(v ?? "").trim() as Status;
-    const allowed: Status[] = [
-        "unreviewed", "verified", "corrected", "unreachable",
-        "needs_followup", "rejected", "duplicate", "out_of_scope"
-    ];
-    return allowed.includes(s) ? s : "unreviewed";
-};
-
-export const labelize = (s: string) =>
-    (s || "")
-        .replace(/_/g, " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+/** Normalize raw level/type to enum. */
+export function normalizeLevel(raw: string | null | undefined): Level {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return "other";
+  if (["bachelor", "undergraduate", "ug"].includes(s)) return "bachelor";
+  if (["master", "masters", "postgraduate", "pg"].includes(s)) return "master";
+  return "other";
+}

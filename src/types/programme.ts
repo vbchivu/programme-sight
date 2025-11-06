@@ -3,28 +3,12 @@ export type StudyMode = "on_campus" | "online" | "hybrid";
 export type Intensity = "full_time" | "part_time" | "mixed" | "unknown";
 
 /**
- * Legacy Status type used throughout the UI.
- * We will continue to populate it as a mirror of system_status
- * for backward compatibility with existing components.
+ * Queue-facing status set.
  */
-export type Status =
-  | "unreviewed"
-  | "verified"
-  | "corrected"
-  | "unreachable"
-  | "needs_followup"
-  | "rejected"
-  | "duplicate"
-  | "out_of_scope";
-
-/** New: explicit user-assigned status */
-export type UserStatus = "broken_study_url" | "false_positive" | "correct";
-
-/** New: explicit system-derived status (reporting) */
-export type SystemStatus = "unreviewed" | "verified" | "corrected" | "duplicate";
+export type Status = "unreviewed" | "correct" | "false_positive" | "broken_url";
 
 export interface ProgrammeRecord {
-  // Original columns (raw)
+  // Original columns
   scrape_date: string;
   main_org_id: string;
   main_org_name: string;
@@ -32,39 +16,40 @@ export interface ProgrammeRecord {
   study_department: string;
   study_name: string;
   study_id: string;
-  types_: string;
-  degree_type: string;
-  study_mode: string; // raw string; finals must use StudyMode
-  intensity: string;  // raw string; finals must use Intensity
+  types_: string;            // raw type (e.g., bachelor/master)
+  degree_type: string;       // raw degree (e.g., BSC/MSc)
+  study_mode: string;        // raw mode string
+  intensity: string;         // raw intensity string
   source_url: string;
   extracted_url: string;
 
-  // Reviewer / process fields
+  // Review meta
   auditor: string;
   date_processed: string;
 
-  /**
-   * Legacy UI status (kept for compatibility).
-   * Will mirror system_status in this implementation.
-   */
   status: Status;
 
   id_if_already_in_db: string;
   comments: string;
 
-  // Boolean flags (UI hints)
-  title_ok: boolean;
-  degree_ok: boolean;
-  study_mode_ok: boolean;
-  intensity_ok: boolean;
+  /**
+   * Legacy per-field validation flags (tri-state).
+   * null => not reviewed yet
+   */
+  title_ok: boolean | null;
+  degree_ok: boolean | null;
+  study_mode_ok: boolean | null;
+  intensity_ok: boolean | null;
 
-  // Final (validated/normalized) fields
-  final_title: string;
-  final_level: Level;
-  final_degree_code: string;
-  final_study_mode: StudyMode;
-  final_intensity: Intensity;
-  final_url: string;
+  // User-edited / accepted values (null until a user sets or accepts them)
+  final_title: string | null;
+  final_level: Level | null;
+  final_degree_code: string | null;
+  final_study_mode: StudyMode | null;
+  final_intensity: Intensity | null;
+
+  // Optional, only if you want to persist a user-edited canonical URL later
+  final_url?: string | null;
 
   http_status: string;
   unreachable_reason_code: string;
@@ -75,19 +60,18 @@ export interface ProgrammeRecord {
   assist_mode_suggestion: string;
   assist_intensity_suggestion: string;
 
-  // New: User vs. System statuses (first-class, auditable)
-  user_status: UserStatus | null;
-  user_status_set_by?: string;
-  user_status_set_at?: string;
-  user_notes?: string;
-
-  system_status: SystemStatus;
-  system_status_reason?: string;
-  system_status_derived_at?: string;
-
   // Identifiers
   record_uid: string;
   batch_id: string;
+
+  // Optional preview helpers
+  page_title?: string | null;
+  h1_text?: string | null;
+  degree_hints?: string[] | null;
+  level_hints?: string[] | null;
+  mode_hints?: string[] | null;
+  intensity_hints?: string[] | null;
+  content_snippet?: string | null;
 }
 
 export interface ChangeLogEntry {

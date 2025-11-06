@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
-import { ProgrammeRecord, ChangeLogEntry, Batch, Status } from "@/types/programme";
+import React, { createContext, useEffect, useState, ReactNode } from "react";
+import { ProgrammeRecord, ChangeLogEntry, Batch } from "@/types/programme";
 import { sampleRecords } from "@/lib/sampleData";
 
 interface DataContextType {
@@ -7,7 +7,6 @@ interface DataContextType {
   changeLog: ChangeLogEntry[];
   batches: Batch[];
   currentUser: string;
-
   updateRecord: (recordUid: string, updates: Partial<ProgrammeRecord>) => void;
   addChangeLogEntry: (entry: Omit<ChangeLogEntry, "timestamp" | "user">) => void;
   importRecords: (newRecords: ProgrammeRecord[], batchName: string) => void;
@@ -15,7 +14,7 @@ interface DataContextType {
   bulkUpdateRecords: (recordUids: string[], updates: Partial<ProgrammeRecord>) => void;
 }
 
-const DataContext = createContext<DataContextType | undefined>(undefined);
+export const DataContext = createContext<DataContextType | undefined>(undefined);
 
 const STORAGE_KEY = "programme_validation_data";
 const CHANGELOG_KEY = "programme_validation_changelog";
@@ -27,7 +26,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [currentUser] = useState("demo_user");
 
-  // Load from localStorage on mount
+  // Load from localStorage (or seed with sample data)
   useEffect(() => {
     const storedRecords = localStorage.getItem(STORAGE_KEY);
     const storedChangeLog = localStorage.getItem(CHANGELOG_KEY);
@@ -56,26 +55,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Persist on changes
+  // Persist
   useEffect(() => {
     if (records.length > 0) localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
   }, [records]);
 
   useEffect(() => {
-    if (changeLog.length > 0) localStorage.setItem(CHANGELOG_KEY, JSON.stringify(changeLog));
+    localStorage.setItem(CHANGELOG_KEY, JSON.stringify(changeLog));
   }, [changeLog]);
 
   useEffect(() => {
     if (batches.length > 0) localStorage.setItem(BATCHES_KEY, JSON.stringify(batches));
   }, [batches]);
 
-  /**
-   * Minimal, non-deriving update. We no longer auto-set “verified/corrected”.
-   * The final queue status is whatever is passed in updates.status (or unchanged).
-   */
   const updateRecord = (recordUid: string, updates: Partial<ProgrammeRecord>) => {
     setRecords((prev) =>
-      prev.map((record) => (record.record_uid === recordUid ? { ...record, ...updates } : record))
+      prev.map((record) =>
+        record.record_uid === recordUid ? { ...record, ...updates } : record
+      )
     );
   };
 
@@ -85,7 +82,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       user: currentUser,
       timestamp: new Date().toISOString(),
     };
-    setChangeLog((prev) => [newEntry, ...prev]);
+    setChangeLog((p) => [newEntry, ...p]);
   };
 
   const importRecords = (newRecords: ProgrammeRecord[], batchName: string) => {
@@ -93,8 +90,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const recordsWithBatch = newRecords.map((record) => ({
       ...record,
       batch_id: batchId,
-      record_uid: record.record_uid || `REC-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-      status: (record.status as Status) ?? "unreviewed",
+      record_uid:
+        record.record_uid || `REC-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
     }));
 
     setRecords((prev) => [...prev, ...recordsWithBatch]);
@@ -111,8 +108,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const exportRecords = (filteredRecords?: ProgrammeRecord[]) => {
     const recordsToExport = filteredRecords || records;
     const dataStr = JSON.stringify(recordsToExport, null, 2);
-    const blob = new Blob([dataStr], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
+    const dataBlob = new Blob([dataStr], { type: "application/json" });
+    const url = URL.createObjectURL(dataBlob);
     const link = document.createElement("a");
     link.href = url;
     link.download = `programme_validation_export_${new Date().toISOString().split("T")[0]}.json`;
@@ -124,7 +121,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const bulkUpdateRecords = (recordUids: string[], updates: Partial<ProgrammeRecord>) => {
     setRecords((prev) =>
-      prev.map((record) => (recordUids.includes(record.record_uid) ? { ...record, ...updates } : record))
+      prev.map((record) =>
+        recordUids.includes(record.record_uid) ? { ...record, ...updates } : record
+      )
     );
   };
 
@@ -145,10 +144,4 @@ export function DataProvider({ children }: { children: ReactNode }) {
       {children}
     </DataContext.Provider>
   );
-}
-
-export function useData() {
-  const context = useContext(DataContext);
-  if (!context) throw new Error("useData must be used within a DataProvider");
-  return context;
 }

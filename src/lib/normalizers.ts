@@ -1,37 +1,28 @@
 import { Intensity, Level, StudyMode } from "@/types/programme";
 
-/** Case/whitespace-insensitive equality (null-safe). */
-export function equalsInsensitive(a: string | null | undefined, b: string | null | undefined): boolean {
-  if (a == null || b == null) return false;
-  return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+export function normalizeLevel(v?: string | null): Level {
+  const s = (v || "").toLowerCase().trim();
+  if (["bsc", "ba", "beng", "bachelor", "undergraduate"].includes(s)) return "bachelor";
+  if (["msc", "ma", "mres", "master", "postgraduate"].includes(s)) return "master";
+  return "other";
 }
 
-/** Normalize raw study mode strings to enum. */
-export function normalizeStudyMode(raw: string | null | undefined): StudyMode {
-  const s = String(raw ?? "").trim().toLowerCase();
-  if (!s) return "on_campus";
-  if (["on_campus", "on campus", "campus", "face-to-face", "face to face", "f2f"].includes(s)) return "on_campus";
-  if (["online", "distance", "distance learning", "remote", "e-learning", "elearning"].includes(s)) return "online";
-  if (["hybrid", "blended", "mixed_mode", "mixed mode"].includes(s)) return "hybrid";
+export function normalizeStudyMode(v?: string | null): StudyMode {
+  const s = (v || "").toLowerCase().trim();
+  if (["on campus", "on_campus", "campus", "face-to-face", "face_to_face"].includes(s)) return "on_campus";
+  if (["online", "distance", "remote"].includes(s)) return "online";
+  if (["hybrid", "blended", "mixed mode"].includes(s)) return "hybrid";
   return "on_campus";
 }
 
-/** Normalize raw intensity strings to enum. */
-export function normalizeIntensity(raw: string | null | undefined): Intensity {
-  const s = String(raw ?? "").trim().toLowerCase();
-  if (!s) return "unknown";
-  if (["full_time", "full-time", "full time", "ft"].includes(s)) return "full_time";
-  if (["part_time", "part-time", "part time", "pt"].includes(s)) return "part_time";
-  if (["mixed", "both", "varied", "hybrid"].includes(s)) return "mixed";
-  if (["unknown", "tbd", "n/a", "na"].includes(s)) return "unknown";
+export function normalizeIntensity(v?: string | null): Intensity {
+  const s = (v || "").toLowerCase().trim();
+  if (["full time", "full_time", "ft"].includes(s)) return "full_time";
+  if (["part time", "part_time", "pt"].includes(s)) return "part_time";
+  if (["mixed", "variable"].includes(s)) return "mixed";
   return "unknown";
 }
 
-/** Normalize raw level/type to enum. */
-export function normalizeLevel(raw: string | null | undefined): Level {
-  const s = String(raw ?? "").trim().toLowerCase();
-  if (!s) return "other";
-  if (["bachelor", "undergraduate", "ug"].includes(s)) return "bachelor";
-  if (["master", "masters", "postgraduate", "pg"].includes(s)) return "master";
-  return "other";
+export function equalsInsensitive(a?: string | null, b?: string | null) {
+  return (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 }

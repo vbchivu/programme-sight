@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FileDown, Search } from "lucide-react";
 import { ImportDialog } from "./ImportDialog";
 import { toast } from "sonner";
+import { labelize } from "@/lib/normalizers";
 
 export function ReviewQueue() {
   const navigate = useNavigate();
@@ -23,23 +24,17 @@ export function ReviewQueue() {
   const [filterStatus, setFilterStatus] = useState<Status | "all">("all");
 
   // Get unique values for filters
-  const uniqueOrgs = useMemo(() => 
-    Array.from(new Set(records.map(r => r.main_org_name))).sort(),
-    [records]
-  );
-  const uniqueCountries = useMemo(() => 
-    Array.from(new Set(records.map(r => r.main_org_country))).sort(),
-    [records]
-  );
+  const uniqueOrgs = useMemo(() => Array.from(new Set(records.map((r) => r.main_org_name))).sort(), [records]);
+  const uniqueCountries = useMemo(() => Array.from(new Set(records.map((r) => r.main_org_country))).sort(), [records]);
 
   // Filter records
   const filteredRecords = useMemo(() => {
     return records.filter((record) => {
-      const matchesSearch = 
+      const matchesSearch =
         searchTerm === "" ||
         record.study_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         record.main_org_name.toLowerCase().includes(searchTerm.toLowerCase());
-      
+
       const matchesOrg = filterOrg === "all" || record.main_org_name === filterOrg;
       const matchesCountry = filterCountry === "all" || record.main_org_country === filterCountry;
       const matchesStatus = filterStatus === "all" || record.status === filterStatus;
@@ -52,17 +47,14 @@ export function ReviewQueue() {
     if (selectedRecords.size === filteredRecords.length) {
       setSelectedRecords(new Set());
     } else {
-      setSelectedRecords(new Set(filteredRecords.map(r => r.record_uid)));
+      setSelectedRecords(new Set(filteredRecords.map((r) => r.record_uid)));
     }
   };
 
   const handleSelectRecord = (recordUid: string) => {
     const newSelected = new Set(selectedRecords);
-    if (newSelected.has(recordUid)) {
-      newSelected.delete(recordUid);
-    } else {
-      newSelected.add(recordUid);
-    }
+    if (newSelected.has(recordUid)) newSelected.delete(recordUid);
+    else newSelected.add(recordUid);
     setSelectedRecords(newSelected);
   };
 
@@ -110,15 +102,17 @@ export function ReviewQueue() {
                 className="pl-10"
               />
             </div>
-            
+
             <Select value={filterOrg} onValueChange={setFilterOrg}>
               <SelectTrigger>
                 <SelectValue placeholder="Organization" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Organizations</SelectItem>
-                {uniqueOrgs.map(org => (
-                  <SelectItem key={org} value={org}>{org}</SelectItem>
+                {uniqueOrgs.map((org) => (
+                  <SelectItem key={org} value={org}>
+                    {org}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -129,8 +123,10 @@ export function ReviewQueue() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Countries</SelectItem>
-                {uniqueCountries.map(country => (
-                  <SelectItem key={country} value={country}>{country}</SelectItem>
+                {uniqueCountries.map((country) => (
+                  <SelectItem key={country} value={country}>
+                    {country}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -156,21 +152,11 @@ export function ReviewQueue() {
           {/* Bulk Actions */}
           {selectedRecords.size > 0 && (
             <div className="mb-4 p-4 bg-muted rounded-lg flex items-center gap-4">
-              <span className="text-sm font-medium">
-                {selectedRecords.size} selected
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => handleBulkStatusUpdate("unreachable")}
-              >
+              <span className="text-sm font-medium">{selectedRecords.size} selected</span>
+              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("unreachable")}>
                 Mark Unreachable
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => handleBulkStatusUpdate("needs_followup")}
-              >
+              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("needs_followup")}>
                 Needs Follow-up
               </Button>
             </div>
@@ -218,19 +204,13 @@ export function ReviewQueue() {
                       </TableCell>
                       <TableCell className="max-w-xs truncate">{record.study_name}</TableCell>
                       <TableCell>{record.degree_type}</TableCell>
-                      <TableCell className="capitalize">{record.study_mode.replace("_", " ")}</TableCell>
+                      <TableCell className="capitalize">{labelize(record.study_mode)}</TableCell>
                       <TableCell>
                         <StatusBadge status={record.status} />
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {getDomain(record.extracted_url)}
-                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{getDomain(record.extracted_url)}</TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          onClick={() => navigate(`/review/${record.record_uid}`)}
-                          className="hover-scale"
-                        >
+                        <Button size="sm" onClick={() => navigate(`/review/${record.record_uid}`)} className="hover-scale">
                           Review
                         </Button>
                       </TableCell>

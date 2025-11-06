@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useData } from "@/contexts/DataContext";
-import { ProgrammeRecord, Status, Level, StudyMode, Intensity } from "@/types/programme";
+import { ProgrammeRecord, Status, Level, StudyMode, Intensity, UserStatus } from "@/types/programme";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,22 +14,24 @@ import { ArrowLeft, ArrowRight, Save, ExternalLink, Check, X, Keyboard, Undo2, Z
 import { StatusBadge } from "@/components/StatusBadge";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { normalizeStudyMode, normalizeIntensity } from "@/lib/normalizers";
+import { deriveSystemStatus } from "@/lib/deriveStatus";
 
 export default function RecordReview() {
   const { recordUid } = useParams<{ recordUid: string }>();
   const navigate = useNavigate();
   const { records, updateRecord, addChangeLogEntry, currentUser, changeLog } = useData();
-  
+
   const [record, setRecord] = useState<ProgrammeRecord | null>(null);
   const [iframeError, setIframeError] = useState(false);
   const [unsavedChanges, setUnsavedChanges] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [isAutoSaving, setIsAutoSaving] = useState(false);
-  const autoSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const autoSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousRecordRef = useRef<ProgrammeRecord | null>(null);
 
   useEffect(() => {
-    const found = records.find(r => r.record_uid === recordUid);
+    const found = records.find((r) => r.record_uid === recordUid);
     if (found) {
       setRecord(found);
       setUnsavedChanges(false);
@@ -38,17 +40,22 @@ export default function RecordReview() {
     }
   }, [recordUid, records, navigate]);
 
+  // Reset iframe error when URL changes
+  useEffect(() => {
+    setIframeError(false);
+  }, [record?.extracted_url]);
+
   // Auto-save functionality
   const autoSave = useCallback(() => {
     if (!record || !unsavedChanges) return;
-    
+
     setIsAutoSaving(true);
     updateRecord(record.record_uid, {
       ...record,
       auditor: currentUser,
       date_processed: new Date().toISOString(),
     });
-    
+
     setTimeout(() => {
       setIsAutoSaving(false);
       setUnsavedChanges(false);
@@ -59,40 +66,34 @@ export default function RecordReview() {
   // Trigger auto-save after 2 seconds of inactivity
   useEffect(() => {
     if (unsavedChanges) {
-      if (autoSaveTimeoutRef.current) {
-        clearTimeout(autoSaveTimeoutRef.current);
-      }
+      if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
       autoSaveTimeoutRef.current = setTimeout(() => {
         autoSave();
       }, 2000);
     }
-    
     return () => {
-      if (autoSaveTimeoutRef.current) {
-        clearTimeout(autoSaveTimeoutRef.current);
-      }
+      if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
     };
   }, [unsavedChanges, autoSave]);
 
-  const currentIndex = records.findIndex(r => r.record_uid === recordUid);
+  const currentIndex = records.findIndex((r) => r.record_uid === recordUid);
   const hasNext = currentIndex < records.length - 1;
   const hasPrev = currentIndex > 0;
 
   const handleFieldChange = (field: keyof ProgrammeRecord, value: any) => {
     if (!record) return;
-    
+
     const oldValue = record[field];
     previousRecordRef.current = { ...record };
     setRecord({ ...record, [field]: value });
     setUnsavedChanges(true);
-    
-    // Log the change
+
     if (oldValue !== value) {
       addChangeLogEntry({
         record_uid: record.record_uid,
         field,
-        old_value: String(oldValue),
-        new_value: String(value),
+        old_value: String(oldValue ?? ""),
+        new_value: String(value ?? ""),
       });
     }
   };
@@ -100,6 +101,7 @@ export default function RecordReview() {
   const handleUndo = () => {
     if (previousRecordRef.current) {
       setRecord(previousRecordRef.current);
+      setUnsavedChanges(true);
       toast.success("Changes undone");
     }
   };
@@ -113,16 +115,17 @@ export default function RecordReview() {
 
   const handleAcceptRaw = (field: "title" | "degree" | "mode" | "intensity") => {
     if (!record) return;
-    
-    const mapping = {
-      title: { final: "final_title", raw: "study_name" },
-      degree: { final: "final_degree_code", raw: "degree_type" },
-      mode: { final: "final_study_mode", raw: "study_mode" },
-      intensity: { final: "final_intensity", raw: "intensity" },
-    };
-    
-    const { final, raw } = mapping[field];
-    handleFieldChange(final as keyof ProgrammeRecord, record[raw as keyof ProgrammeRecord]);
+
+    if (field === "title") {
+      handleFieldChange("final_title", record.study_name);
+    } else if (field === "degree") {
+      handleFieldChange("final_degree_code", record.degree_type);
+    } else if (field === "mode") {
+      handleFieldChange("final_study_mode", normalizeStudyMode(record.study_mode));
+    } else if (field === "intensity") {
+      handleFieldChange("final_intensity", normalizeIntensity(record.intensity));
+    }
+
     toast.success(`${field.charAt(0).toUpperCase() + field.slice(1)} accepted`, { duration: 1500 });
   };
 
@@ -133,22 +136,20 @@ export default function RecordReview() {
       ...record,
       final_title: record.study_name,
       final_degree_code: record.degree_type,
-      final_study_mode: record.study_mode as StudyMode,
-      final_intensity: record.intensity as Intensity,
+      final_study_mode: normalizeStudyMode(record.study_mode),
+      final_intensity: normalizeIntensity(record.intensity),
     });
     setUnsavedChanges(true);
-    toast.success("All fields set to raw values");
+    toast.success("All fields set to raw (normalized)");
   };
 
   const handleSave = () => {
     if (!record) return;
-    
     updateRecord(record.record_uid, {
       ...record,
       auditor: currentUser,
       date_processed: new Date().toISOString(),
     });
-    
     setUnsavedChanges(false);
     toast.success("Record saved successfully");
   };
@@ -178,7 +179,7 @@ export default function RecordReview() {
       switch (e.key.toLowerCase()) {
         case "s":
           e.preventDefault();
-          if (record) handleFieldChange("status", "verified");
+          if (record) handleFieldChange("user_status", "correct" as UserStatus); // set reviewer confirmation
           break;
         case "1":
           e.preventDefault();
@@ -223,7 +224,30 @@ export default function RecordReview() {
     return <div className="p-8">Loading...</div>;
   }
 
-  const recordChanges = changeLog.filter(c => c.record_uid === record.record_uid).slice(0, 5);
+  // --- Derivation Preview helpers ---
+  const derivedPreview = deriveSystemStatus(record);
+  const prettyField = (f: string) =>
+    ({
+      final_title: "Title",
+      final_degree_code: "Degree",
+      final_study_mode: "Study Mode",
+      final_intensity: "Intensity",
+      final_url: "URL",
+    } as Record<string, string>)[f] || f;
+
+  const reasonText =
+    derivedPreview.reason === "duplicate_link"
+      ? "Linked as duplicate"
+      : derivedPreview.reason === "finals_differ"
+        ? "Final fields differ from normalized raw"
+        : derivedPreview.reason === "finals_equal_raw"
+          ? "Finals equal normalized raw"
+          : "No user status selected";
+
+  const recordChanges = [...changeLog]
+    .filter((c) => c.record_uid === record.record_uid)
+    .sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp))
+    .slice(0, 5);
 
   return (
     <div className="min-h-screen bg-background">
@@ -242,11 +266,11 @@ export default function RecordReview() {
                 </p>
               </div>
             </div>
-            
+
             <div className="flex items-center gap-2">
               <StatusBadge status={record.status} />
               {unsavedChanges && (
-                <Badge variant="outline" className="animate-pulse">
+                <Badge variant="outline" className="animate-fade-in">
                   Unsaved
                 </Badge>
               )}
@@ -257,8 +281,8 @@ export default function RecordReview() {
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button 
-                    variant="ghost" 
+                  <Button
+                    variant="ghost"
                     size="sm"
                     onClick={() => setShowKeyboardShortcuts(!showKeyboardShortcuts)}
                   >
@@ -269,12 +293,7 @@ export default function RecordReview() {
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button 
-                    variant="ghost" 
-                    size="sm" 
-                    onClick={handleUndo}
-                    disabled={!previousRecordRef.current}
-                  >
+                  <Button variant="ghost" size="sm" onClick={handleUndo} disabled={!previousRecordRef.current}>
                     <Undo2 className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
@@ -315,7 +334,7 @@ export default function RecordReview() {
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                 <div className="flex items-center gap-2">
                   <Badge variant="secondary">S</Badge>
-                  <span>Set Verified</span>
+                  <span>Set User Status: Correct</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="secondary">1-4</Badge>
@@ -341,10 +360,40 @@ export default function RecordReview() {
             </CardContent>
           </Card>
         )}
-        
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Left Panel - Record Details */}
           <div className="space-y-6">
+            {/* Derivation Preview (new) */}
+            <Card className="animate-fade-in">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  Derivation Preview
+                  <Badge variant="outline">{derivedPreview.status}</Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {derivedPreview.status === "corrected" ? (
+                  <>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      Changes triggering <span className="font-medium">corrected</span>:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {derivedPreview.corrections.map((f) => (
+                        <Badge key={f} variant="secondary">
+                          {prettyField(f)}
+                        </Badge>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Reason: <span className="font-medium">{reasonText}</span>
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader>
                 <CardTitle>Field Validation</CardTitle>
@@ -360,11 +409,7 @@ export default function RecordReview() {
                     <div className="flex items-center gap-2">
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleAcceptRaw("title")}
-                          >
+                          <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("title")}>
                             <Zap className="h-3 w-3 mr-1" />
                             Accept Raw
                           </Button>
@@ -381,15 +426,20 @@ export default function RecordReview() {
                       </Button>
                     </div>
                   </div>
-                  <div className={`text-sm p-2 rounded ${record.final_title !== record.study_name ? 'bg-warning/10 border border-warning/20' : 'bg-muted'}`}>
+                  <div
+                    className={`text-sm p-2 rounded ${record.final_title !== record.study_name ? "bg-warning/10 border border-warning/20" : "bg-muted"
+                      }`}
+                  >
                     <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_title !== record.study_name ? 'font-medium' : ''}>{record.study_name}</span>
+                    <span className={record.final_title !== record.study_name ? "font-medium" : ""}>
+                      {record.study_name}
+                    </span>
                   </div>
                   <Input
                     value={record.final_title}
                     onChange={(e) => handleFieldChange("final_title", e.target.value)}
                     placeholder="Final title"
-                    className={record.final_title !== record.study_name ? 'border-warning' : ''}
+                    className={record.final_title !== record.study_name ? "border-warning" : ""}
                   />
                 </div>
 
@@ -401,11 +451,7 @@ export default function RecordReview() {
                       {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">2</Badge>}
                     </Label>
                     <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleAcceptRaw("degree")}
-                      >
+                      <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("degree")}>
                         <Zap className="h-3 w-3 mr-1" />
                         Accept Raw
                       </Button>
@@ -419,20 +465,22 @@ export default function RecordReview() {
                       </Button>
                     </div>
                   </div>
-                  <div className={`text-sm p-2 rounded ${record.final_degree_code !== record.degree_type ? 'bg-warning/10 border border-warning/20' : 'bg-muted'}`}>
+                  <div
+                    className={`text-sm p-2 rounded ${record.final_degree_code !== record.degree_type ? "bg-warning/10 border border-warning/20" : "bg-muted"
+                      }`}
+                  >
                     <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_degree_code !== record.degree_type ? 'font-medium' : ''}>{record.degree_type}</span>
+                    <span className={record.final_degree_code !== record.degree_type ? "font-medium" : ""}>
+                      {record.degree_type}
+                    </span>
                   </div>
                   <Input
                     value={record.final_degree_code}
                     onChange={(e) => handleFieldChange("final_degree_code", e.target.value)}
                     placeholder="Final degree code"
-                    className={record.final_degree_code !== record.degree_type ? 'border-warning' : ''}
+                    className={record.final_degree_code !== record.degree_type ? "border-warning" : ""}
                   />
-                  <Select
-                    value={record.final_level}
-                    onValueChange={(v) => handleFieldChange("final_level", v as Level)}
-                  >
+                  <Select value={record.final_level} onValueChange={(v) => handleFieldChange("final_level", v as Level)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -452,11 +500,7 @@ export default function RecordReview() {
                       {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">3</Badge>}
                     </Label>
                     <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleAcceptRaw("mode")}
-                      >
+                      <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("mode")}>
                         <Zap className="h-3 w-3 mr-1" />
                         Accept Raw
                       </Button>
@@ -470,15 +514,20 @@ export default function RecordReview() {
                       </Button>
                     </div>
                   </div>
-                  <div className={`text-sm p-2 rounded ${record.final_study_mode !== record.study_mode ? 'bg-warning/10 border border-warning/20' : 'bg-muted'}`}>
+                  <div
+                    className={`text-sm p-2 rounded ${record.final_study_mode !== record.study_mode ? "bg-warning/10 border border-warning/20" : "bg-muted"
+                      }`}
+                  >
                     <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_study_mode !== record.study_mode ? 'font-medium' : ''}>{record.study_mode}</span>
+                    <span className={record.final_study_mode !== record.study_mode ? "font-medium" : ""}>
+                      {record.study_mode}
+                    </span>
                   </div>
                   <Select
                     value={record.final_study_mode}
                     onValueChange={(v) => handleFieldChange("final_study_mode", v as StudyMode)}
                   >
-                    <SelectTrigger className={record.final_study_mode !== record.study_mode ? 'border-warning' : ''}>
+                    <SelectTrigger className={record.final_study_mode !== record.study_mode ? "border-warning" : ""}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -497,11 +546,7 @@ export default function RecordReview() {
                       {showKeyboardShortcuts && <Badge variant="outline" className="text-xs">4</Badge>}
                     </Label>
                     <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleAcceptRaw("intensity")}
-                      >
+                      <Button size="sm" variant="ghost" onClick={() => handleAcceptRaw("intensity")}>
                         <Zap className="h-3 w-3 mr-1" />
                         Accept Raw
                       </Button>
@@ -515,15 +560,17 @@ export default function RecordReview() {
                       </Button>
                     </div>
                   </div>
-                  <div className={`text-sm p-2 rounded ${record.final_intensity !== record.intensity ? 'bg-warning/10 border border-warning/20' : 'bg-muted'}`}>
-                    <span className="text-muted-foreground">Raw: </span>
-                    <span className={record.final_intensity !== record.intensity ? 'font-medium' : ''}>{record.intensity}</span>
-                  </div>
-                  <Select
-                    value={record.final_intensity}
-                    onValueChange={(v) => handleFieldChange("final_intensity", v as Intensity)}
+                  <div
+                    className={`text-sm p-2 rounded ${record.final_intensity !== record.intensity ? "bg-warning/10 border border-warning/20" : "bg-muted"
+                      }`}
                   >
-                    <SelectTrigger className={record.final_intensity !== record.intensity ? 'border-warning' : ''}>
+                    <span className="text-muted-foreground">Raw: </span>
+                    <span className={record.final_intensity !== record.intensity ? "font-medium" : ""}>
+                      {record.intensity}
+                    </span>
+                  </div>
+                  <Select value={record.final_intensity} onValueChange={(v) => handleFieldChange("final_intensity", v as Intensity)}>
+                    <SelectTrigger className={record.final_intensity !== record.intensity ? "border-warning" : ""}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -547,26 +594,28 @@ export default function RecordReview() {
                 <CardTitle>Review Details</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                {/* User Status (new) */}
                 <div className="space-y-2">
-                  <Label>Status</Label>
+                  <Label>User Status</Label>
                   <Select
-                    value={record.status}
-                    onValueChange={(v) => handleFieldChange("status", v as Status)}
+                    value={record.user_status ?? ""}
+                    onValueChange={(v) => handleFieldChange("user_status", (v || null) as UserStatus | null)}
                   >
                     <SelectTrigger>
-                      <SelectValue />
+                      <SelectValue placeholder="Select user status..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="unreviewed">Unreviewed</SelectItem>
-                      <SelectItem value="verified">Verified (S)</SelectItem>
-                      <SelectItem value="corrected">Corrected</SelectItem>
-                      <SelectItem value="unreachable">Unreachable</SelectItem>
-                      <SelectItem value="needs_followup">Needs Follow-up</SelectItem>
-                      <SelectItem value="rejected">Rejected</SelectItem>
-                      <SelectItem value="duplicate">Duplicate</SelectItem>
-                      <SelectItem value="out_of_scope">Out of Scope</SelectItem>
+                      <SelectItem value="broken_study_url">Broken study URL</SelectItem>
+                      <SelectItem value="false_positive">False positive type</SelectItem>
+                      <SelectItem value="correct">Correct</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+
+                {/* Legacy Status control (read-only preview) */}
+                <div className="space-y-2">
+                  <Label>System Status (read-only, derived)</Label>
+                  <Input value={record.status} readOnly />
                 </div>
 
                 <div className="space-y-2">
@@ -663,13 +712,9 @@ export default function RecordReview() {
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
-                <div className="text-sm text-muted-foreground truncate">
-                  {record.extracted_url}
-                </div>
+                <div className="text-sm text-muted-foreground truncate">{record.extracted_url}</div>
                 {record.http_status && (
-                  <Badge variant={record.http_status === "200" ? "default" : "destructive"}>
-                    HTTP {record.http_status}
-                  </Badge>
+                  <Badge variant={record.http_status === "200" ? "default" : "destructive"}>HTTP {record.http_status}</Badge>
                 )}
               </CardHeader>
               <CardContent className="flex-1 p-0">
@@ -685,10 +730,7 @@ export default function RecordReview() {
                     <div className="text-center space-y-2">
                       <p>Unable to display page in iframe</p>
                       <p className="text-sm">(Content Security Policy restriction)</p>
-                      <Button
-                        variant="outline"
-                        onClick={() => window.open(record.extracted_url, "_blank")}
-                      >
+                      <Button variant="outline" onClick={() => window.open(record.extracted_url, "_blank")}>
                         <ExternalLink className="h-4 w-4 mr-2" />
                         Open in New Tab
                       </Button>
@@ -704,12 +746,24 @@ export default function RecordReview() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div><kbd className="px-2 py-1 bg-muted rounded">S</kbd> Set Status: Verified</div>
-                  <div><kbd className="px-2 py-1 bg-muted rounded">1-4</kbd> Toggle OK Flags</div>
-                  <div><kbd className="px-2 py-1 bg-muted rounded">A</kbd> Accept All Raw</div>
-                  <div><kbd className="px-2 py-1 bg-muted rounded">N</kbd> Save & Next</div>
-                  <div><kbd className="px-2 py-1 bg-muted rounded">B</kbd> Previous Record</div>
-                  <div><kbd className="px-2 py-1 bg-muted rounded">C</kbd> Focus Comments</div>
+                  <div>
+                    <kbd className="px-2 py-1 bg-muted rounded">S</kbd> Set User Status: Correct
+                  </div>
+                  <div>
+                    <kbd className="px-2 py-1 bg-muted rounded">1-4</kbd> Toggle OK Flags
+                  </div>
+                  <div>
+                    <kbd className="px-2 py-1 bg-muted rounded">A</kbd> Accept All Raw
+                  </div>
+                  <div>
+                    <kbd className="px-2 py-1 bg-muted rounded">N</kbd> Save & Next
+                  </div>
+                  <div>
+                    <kbd className="px-2 py-1 bg-muted rounded">B</kbd> Previous Record
+                  </div>
+                  <div>
+                    <kbd className="px-2 py-1 bg-muted rounded">C</kbd> Focus Comments
+                  </div>
                 </div>
               </CardContent>
             </Card>

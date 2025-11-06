@@ -16,31 +16,25 @@ export const sampleRecords: ProgrammeRecord[] = [
     source_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/?",
     extracted_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/accounting/",
     auditor: "",
-    date_processed: "2025-09-28 22:20:42.000 +0300",
-
+    date_processed: "",
     status: "unreviewed",
     id_if_already_in_db: "",
     comments: "",
-
     title_ok: null,
     degree_ok: null,
     study_mode_ok: null,
     intensity_ok: null,
-
     final_title: null,
     final_level: null,
     final_degree_code: null,
     final_study_mode: null,
     final_intensity: null,
-
     http_status: "200",
     unreachable_reason_code: "",
-
     assist_title_similarity: 100,
     assist_degree_suggestion: "BSC",
     assist_mode_suggestion: "on_campus",
     assist_intensity_suggestion: "full_time",
-
     page_title: null,
     h1_text: null,
     degree_hints: null,
@@ -48,7 +42,6 @@ export const sampleRecords: ProgrammeRecord[] = [
     mode_hints: null,
     intensity_hints: null,
     content_snippet: null,
-
     record_uid: "REC-00001",
     batch_id: "BATCH-CSV-IMPORT-2025-11-06",
   },
@@ -67,31 +60,25 @@ export const sampleRecords: ProgrammeRecord[] = [
     source_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/?",
     extracted_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/adult-and-mental-health-nursing/",
     auditor: "",
-    date_processed: "2025-09-28 22:20:42.000 +0300",
-
+    date_processed: "",
     status: "unreviewed",
     id_if_already_in_db: "",
     comments: "",
-
     title_ok: null,
     degree_ok: null,
     study_mode_ok: null,
     intensity_ok: null,
-
     final_title: null,
     final_level: null,
     final_degree_code: null,
     final_study_mode: null,
     final_intensity: null,
-
     http_status: "200",
     unreachable_reason_code: "",
-
     assist_title_similarity: 100,
     assist_degree_suggestion: "BSC",
     assist_mode_suggestion: "on_campus",
     assist_intensity_suggestion: "full_time",
-
     page_title: null,
     h1_text: null,
     degree_hints: null,
@@ -99,7 +86,6 @@ export const sampleRecords: ProgrammeRecord[] = [
     mode_hints: null,
     intensity_hints: null,
     content_snippet: null,
-
     record_uid: "REC-00002",
     batch_id: "BATCH-CSV-IMPORT-2025-11-06",
   },
@@ -118,31 +104,25 @@ export const sampleRecords: ProgrammeRecord[] = [
     source_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/?",
     extracted_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/adult-nursing/",
     auditor: "",
-    date_processed: "2025-09-28 22:20:42.000 +0300",
-
+    date_processed: "",
     status: "unreviewed",
     id_if_already_in_db: "",
     comments: "",
-
     title_ok: null,
     degree_ok: null,
     study_mode_ok: null,
     intensity_ok: null,
-
     final_title: null,
     final_level: null,
     final_degree_code: null,
     final_study_mode: null,
     final_intensity: null,
-
     http_status: "200",
     unreachable_reason_code: "",
-
     assist_title_similarity: 100,
     assist_degree_suggestion: "BSC",
     assist_mode_suggestion: "on_campus",
     assist_intensity_suggestion: "full_time",
-
     page_title: null,
     h1_text: null,
     degree_hints: null,
@@ -150,7 +130,6 @@ export const sampleRecords: ProgrammeRecord[] = [
     mode_hints: null,
     intensity_hints: null,
     content_snippet: null,
-
     record_uid: "REC-00003",
     batch_id: "BATCH-CSV-IMPORT-2025-11-06",
   },
@@ -169,31 +148,25 @@ export const sampleRecords: ProgrammeRecord[] = [
     source_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/?",
     extracted_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/animation/",
     auditor: "",
-    date_processed: "2025-09-28 22:20:42.000 +0300",
-
+    date_processed: "",
     status: "unreviewed",
     id_if_already_in_db: "",
     comments: "",
-
     title_ok: null,
     degree_ok: null,
     study_mode_ok: null,
     intensity_ok: null,
-
     final_title: null,
     final_level: null,
     final_degree_code: null,
     final_study_mode: null,
     final_intensity: null,
-
     http_status: "200",
     unreachable_reason_code: "",
-
     assist_title_similarity: 100,
     assist_degree_suggestion: "BSC",
     assist_mode_suggestion: "on_campus",
     assist_intensity_suggestion: "full_time",
-
     page_title: null,
     h1_text: null,
     degree_hints: null,
@@ -201,7 +174,6 @@ export const sampleRecords: ProgrammeRecord[] = [
     mode_hints: null,
     intensity_hints: null,
     content_snippet: null,
-
     record_uid: "REC-00004",
     batch_id: "BATCH-CSV-IMPORT-2025-11-06",
   },
@@ -220,31 +192,25 @@ export const sampleRecords: ProgrammeRecord[] = [
     source_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/?",
     extracted_url: "https://www.roehampton.ac.uk/study/undergraduate-courses/architectural-engineering/",
     auditor: "",
-    date_processed: "2025-09-28 22:20:42.000 +0300",
-
+    date_processed: "",
     status: "unreviewed",
     id_if_already_in_db: "",
     comments: "",
-
     title_ok: null,
     degree_ok: null,
     study_mode_ok: null,
     intensity_ok: null,
-
     final_title: null,
     final_level: null,
     final_degree_code: null,
     final_study_mode: null,
     final_intensity: null,
-
     http_status: "200",
     unreachable_reason_code: "",
-
     assist_title_similarity: 100,
     assist_degree_suggestion: "BENG",
     assist_mode_suggestion: "on_campus",
     assist_intensity_suggestion: "full_time",
-
     page_title: null,
     h1_text: null,
     degree_hints: null,
@@ -252,7 +218,6 @@ export const sampleRecords: ProgrammeRecord[] = [
     mode_hints: null,
     intensity_hints: null,
     content_snippet: null,
-
     record_uid: "REC-00005",
     batch_id: "BATCH-CSV-IMPORT-2025-11-06",
   },

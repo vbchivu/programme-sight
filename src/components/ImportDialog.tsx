@@ -61,7 +61,7 @@ export function ImportDialog() {
               return r;
             });
           } else {
-            const workbook = XLSX.read(data, { type: "binary" });
+            const workbook = XLSX.read(data as string, { type: "binary" });
             const sheetName = workbook.SheetNames[0];
             const worksheet = workbook.Sheets[sheetName];
             rows = XLSX.utils.sheet_to_json(worksheet);
@@ -70,11 +70,6 @@ export function ImportDialog() {
           const validRecords: ProgrammeRecord[] = rows.map((r, idx) => {
             const statusRaw = String(r.status || "unreviewed").trim().toLowerCase();
             const status: Status = (allowedStatuses as string[]).includes(statusRaw) ? (statusRaw as Status) : "unreviewed";
-
-            const title_ok = parseBoolOrNull(r.title_ok);
-            const degree_ok = parseBoolOrNull(r.degree_ok);
-            const study_mode_ok = parseBoolOrNull(r.study_mode_ok);
-            const intensity_ok = parseBoolOrNull(r.intensity_ok);
 
             return {
               scrape_date: r.scrape_date || new Date().toISOString().split("T")[0],
@@ -98,10 +93,10 @@ export function ImportDialog() {
               id_if_already_in_db: r.id_if_already_in_db || "",
               comments: r.comments || "",
 
-              title_ok,
-              degree_ok,
-              study_mode_ok,
-              intensity_ok,
+              title_ok: parseBoolOrNull(r.title_ok),
+              degree_ok: parseBoolOrNull(r.degree_ok),
+              study_mode_ok: parseBoolOrNull(r.study_mode_ok),
+              intensity_ok: parseBoolOrNull(r.intensity_ok),
 
               final_title: parseOrNull<string>(r.final_title),
               final_level: parseOrNull<Level>(r.final_level),

@@ -1,28 +1,27 @@
 import { Intensity, Level, StudyMode } from "@/types/programme";
 
-export function normalizeLevel(v?: string | null): Level {
-  const s = (v || "").toLowerCase().trim();
-  if (["bsc", "ba", "beng", "bachelor", "undergraduate"].includes(s)) return "bachelor";
-  if (["msc", "ma", "mres", "master", "postgraduate"].includes(s)) return "master";
+export function normalizeLevel(input?: string): Level {
+  const s = (input ?? "").toLowerCase();
+  if (s.includes("master")) return "master";
+  if (s.includes("bachelor")) return "bachelor";
   return "other";
 }
 
-export function normalizeStudyMode(v?: string | null): StudyMode {
-  const s = (v || "").toLowerCase().trim();
-  if (["on campus", "on_campus", "campus", "face-to-face", "face_to_face"].includes(s)) return "on_campus";
-  if (["online", "distance", "remote"].includes(s)) return "online";
-  if (["hybrid", "blended", "mixed mode"].includes(s)) return "hybrid";
+export function normalizeStudyMode(input?: string): StudyMode {
+  const s = (input ?? "").toLowerCase().replace(/\s+/g, "_");
+  if (s.includes("online")) return "online";
+  if (s.includes("hybrid") || s.includes("blended")) return "hybrid";
   return "on_campus";
 }
 
-export function normalizeIntensity(v?: string | null): Intensity {
-  const s = (v || "").toLowerCase().trim();
-  if (["full time", "full_time", "ft"].includes(s)) return "full_time";
-  if (["part time", "part_time", "pt"].includes(s)) return "part_time";
-  if (["mixed", "variable"].includes(s)) return "mixed";
+export function normalizeIntensity(input?: string): Intensity {
+  const s = (input ?? "").toLowerCase().replace(/\s+/g, "_");
+  if (s.includes("part")) return "part_time";
+  if (s.includes("full")) return "full_time";
+  if (s.includes("mix") || s.includes("both")) return "mixed";
   return "unknown";
 }
 
-export function equalsInsensitive(a?: string | null, b?: string | null) {
-  return (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+export function equalsInsensitive(a?: string | null, b?: string | null): boolean {
+  return String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 }

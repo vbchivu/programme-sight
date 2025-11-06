@@ -144,3 +144,108 @@ All colors MUST be HSL.
     @apply animate-in fade-in-50;
   }
 }
+
+@layer components {
+
+  /* ------------------------------------------------------------------ */
+  /* ACCEPT / REJECT — SOFT OUTLINE VARIANTS (no white/blue on hover)    */
+  /* ------------------------------------------------------------------ */
+
+  /* Accept: colored text + subtle border, tinted hover; forced overrides on hover */
+  .btn-accept {
+    @apply inline-flex items-center gap-1 px-3 py-2 rounded-md border shadow-sm hover:shadow transition focus-visible:outline-none focus-visible:ring-2 ring-offset-2 ring-offset-background active:scale-[.99] !bg-transparent;
+    color: hsl(var(--success));
+    border-color: hsl(var(--success) / 0.35);
+  }
+
+  .btn-accept:hover {
+    background-color: hsl(var(--success) / 0.08) !important;
+    /* beat outline's hover:bg-accent */
+    color: hsl(var(--success)) !important;
+    /* beat outline's hover:text-accent-foreground */
+    border-color: hsl(var(--success) / 0.45) !important;
+  }
+
+  .btn-accept:active {
+    background-color: hsl(var(--success) / 0.14) !important;
+    color: hsl(var(--success)) !important;
+  }
+
+  .btn-accept:focus-visible {
+    box-shadow: 0 0 0 2px hsl(var(--success) / 0.5), 0 0 0 4px hsl(var(--background));
+  }
+
+  .btn-accept:disabled {
+    @apply opacity-60 cursor-not-allowed;
+  }
+
+  .dark .btn-accept:hover {
+    background-color: hsl(var(--success) / 0.12) !important;
+  }
+
+  .dark .btn-accept:active {
+    background-color: hsl(var(--success) / 0.18) !important;
+  }
+
+  /* Reject: colored text + subtle border, tinted hover; forced overrides on hover */
+  .btn-reject {
+    @apply inline-flex items-center gap-1 px-3 py-2 rounded-md border shadow-sm hover:shadow transition focus-visible:outline-none focus-visible:ring-2 ring-offset-2 ring-offset-background active:scale-[.99] !bg-transparent;
+    color: hsl(var(--destructive));
+    border-color: hsl(var(--destructive) / 0.35);
+  }
+
+  .btn-reject:hover {
+    background-color: hsl(var(--destructive) / 0.08) !important;
+    color: hsl(var(--destructive)) !important;
+    border-color: hsl(var(--destructive) / 0.45) !important;
+  }
+
+  .btn-reject:active {
+    background-color: hsl(var(--destructive) / 0.14) !important;
+    color: hsl(var(--destructive)) !important;
+  }
+
+  .btn-reject:focus-visible {
+    box-shadow: 0 0 0 2px hsl(var(--destructive) / 0.5), 0 0 0 4px hsl(var(--background));
+  }
+
+  .btn-reject:disabled {
+    @apply opacity-60 cursor-not-allowed;
+  }
+
+  .dark .btn-reject:hover {
+    background-color: hsl(var(--destructive) / 0.12) !important;
+  }
+
+  .dark .btn-reject:active {
+    background-color: hsl(var(--destructive) / 0.18) !important;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* ROW STATES — keep parity with Derivation Preview                    */
+  /* ------------------------------------------------------------------ */
+  .state-raw {
+    @apply bg-muted border-muted;
+  }
+
+  .state-accepted {
+    @apply bg-success/10 border-[hsl(var(--success))]/30;
+  }
+
+  .state-corrected {
+    @apply bg-warning/10 border-[hsl(var(--warning))]/30;
+  }
+
+  .state-rejected {
+    @apply bg-destructive/10 border-[hsl(var(--destructive))]/30;
+  }
+
+  /* Diff tokens (old vs new) */
+  .diff-old {
+    @apply line-through bg-warning/15 px-1 rounded text-muted-foreground;
+  }
+
+  .diff-new {
+    @apply bg-success/15 px-1 rounded;
+  }
+}

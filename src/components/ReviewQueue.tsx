@@ -1,21 +1,34 @@
-import { useMemo, useState } from "react";
+import { useState, useMemo, KeyboardEvent, MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { useData } from "@/hooks/useData";
+import { useData } from "@/contexts/DataContext";
 import { ProgrammeRecord, Status } from "@/types/programme";
 import { StatusBadge } from "./StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FileDown, Search } from "lucide-react";
+import { FileDown, Search, ExternalLink } from "lucide-react";
+import { ImportDialog } from "./ImportDialog";
 import { toast } from "sonner";
 
 export function ReviewQueue() {
   const navigate = useNavigate();
-  const { records, exportRecords, bulkUpdateRecords } = useData();
-
+  const { records, exportRecords, exportRecordsCsv, bulkUpdateRecords } = useData();
   const [selectedRecords, setSelectedRecords] = useState<Set<string>>(new Set());
   const [searchTerm, setSearchTerm] = useState("");
   const [filterOrg, setFilterOrg] = useState<string>("all");
@@ -32,15 +45,15 @@ export function ReviewQueue() {
   );
 
   const filteredRecords = useMemo(() => {
-    return records.filter((r) => {
+    return records.filter((record) => {
       const matchesSearch =
-        !searchTerm ||
-        r.study_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        r.main_org_name.toLowerCase().includes(searchTerm.toLowerCase());
+        searchTerm === "" ||
+        record.study_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        record.main_org_name.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const matchesOrg = filterOrg === "all" || r.main_org_name === filterOrg;
-      const matchesCountry = filterCountry === "all" || r.main_org_country === filterCountry;
-      const matchesStatus = filterStatus === "all" || r.status === filterStatus;
+      const matchesOrg = filterOrg === "all" || record.main_org_name === filterOrg;
+      const matchesCountry = filterCountry === "all" || record.main_org_country === filterCountry;
+      const matchesStatus = filterStatus === "all" || record.status === filterStatus;
 
       return matchesSearch && matchesOrg && matchesCountry && matchesStatus;
     });
@@ -56,26 +69,29 @@ export function ReviewQueue() {
 
   const handleSelectRecord = (recordUid: string) => {
     const next = new Set(selectedRecords);
-    next.has(recordUid) ? next.delete(recordUid) : next.add(recordUid);
+    if (next.has(recordUid)) next.delete(recordUid);
+    else next.add(recordUid);
     setSelectedRecords(next);
   };
 
   const handleBulkStatusUpdate = (status: Status) => {
     if (selectedRecords.size > 0) {
       bulkUpdateRecords(Array.from(selectedRecords), { status });
-      toast.success(`${selectedRecords.size} records → ${status}`);
+      toast.success(`${selectedRecords.size} records updated to ${status}`);
       setSelectedRecords(new Set());
     }
   };
 
-  const getDomain = (url: string) => {
-    try {
-      const u = new URL(url);
-      return u.hostname.replace(/^www\./, "");
-    } catch {
-      return url;
+  const onRowClick = (recordUid: string) => navigate(`/review/${recordUid}`);
+  const onRowKeyDown = (e: KeyboardEvent<HTMLTableRowElement>, recordUid: string) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      navigate(`/review/${recordUid}`);
     }
   };
+  const stopRow = (e: MouseEvent) => e.stopPropagation();
+
+  const exportSubset = () => filteredRecords;
 
   return (
     <div className="space-y-6">
@@ -84,7 +100,22 @@ export function ReviewQueue() {
           <CardTitle className="flex items-center justify-between">
             <span>Review Queue</span>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => exportRecords(filteredRecords)}>
+              <ImportDialog />
+              {/* <Button
+                variant="outline"
+                size="sm"
+                onClick={() => exportRecords(exportSubset())}
+                title="Export filtered records as JSON"
+              >
+                <FileDown className="h-4 w-4 mr-2" />
+                Export JSON
+              </Button> */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => exportRecordsCsv(exportSubset())}
+                title="Export filtered records as CSV"
+              >
                 <FileDown className="h-4 w-4 mr-2" />
                 Export
               </Button>
@@ -124,18 +155,15 @@ export function ReviewQueue() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Countries</SelectItem>
-                {uniqueCountries.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
+                {uniqueCountries.map((country) => (
+                  <SelectItem key={country} value={country}>
+                    {country}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
 
-            <Select
-              value={filterStatus}
-              onValueChange={(v) => setFilterStatus(v as Status | "all")}
-            >
+            <Select value={filterStatus} onValueChange={(v) => setFilterStatus(v as Status | "all")}>
               <SelectTrigger>
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -145,20 +173,42 @@ export function ReviewQueue() {
                 <SelectItem value="correct">Correct</SelectItem>
                 <SelectItem value="false_positive">False Positive</SelectItem>
                 <SelectItem value="broken_url">Broken URL</SelectItem>
-                <SelectItem value="wrong_source">Wrong Source</SelectItem>
+                <SelectItem value="wrong_source">Wrong Source</SelectItem> {/* NEW */}
               </SelectContent>
             </Select>
           </div>
 
-          {/* Bulk actions */}
+          {/* Bulk Actions */}
           {selectedRecords.size > 0 && (
-            <div className="mb-4 p-4 bg-muted rounded-lg flex items-center gap-3">
+            <div className="mb-4 p-4 bg-muted rounded-lg flex items-center gap-4">
               <span className="text-sm font-medium">{selectedRecords.size} selected</span>
-              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("broken_url")}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleBulkStatusUpdate("broken_url" as Status)}
+              >
                 Mark Broken URL
               </Button>
-              <Button size="sm" variant="outline" onClick={() => handleBulkStatusUpdate("wrong_source")}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleBulkStatusUpdate("false_positive" as Status)}
+              >
+                Mark False Positive
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleBulkStatusUpdate("wrong_source" as Status)} // NEW
+              >
                 Mark Wrong Source
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleBulkStatusUpdate("correct" as Status)}
+              >
+                Mark Correct
               </Button>
             </div>
           )}
@@ -170,20 +220,18 @@ export function ReviewQueue() {
                 <TableRow>
                   <TableHead className="w-12">
                     <Checkbox
-                      checked={
-                        selectedRecords.size === filteredRecords.length &&
-                        filteredRecords.length > 0
-                      }
+                      checked={selectedRecords.size === filteredRecords.length && filteredRecords.length > 0}
                       onCheckedChange={handleSelectAll}
+                      onClick={stopRow}
                     />
                   </TableHead>
                   <TableHead>Organization</TableHead>
                   <TableHead>Study Name</TableHead>
-                  <TableHead>Degree</TableHead>
+                  <TableHead>Type / Degree</TableHead>
+                  <TableHead>Intensity</TableHead>
                   <TableHead>Mode</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Domain</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Programme&nbsp;URL</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -194,34 +242,69 @@ export function ReviewQueue() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredRecords.map((r) => (
-                    <TableRow key={r.record_uid}>
-                      <TableCell>
-                        <Checkbox
-                          checked={selectedRecords.has(r.record_uid)}
-                          onCheckedChange={() => handleSelectRecord(r.record_uid)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium">{r.main_org_name}</div>
-                        <div className="text-sm text-muted-foreground">{r.main_org_country}</div>
-                      </TableCell>
-                      <TableCell className="max-w-xs truncate">{r.study_name}</TableCell>
-                      <TableCell>{r.degree_type}</TableCell>
-                      <TableCell className="capitalize">{r.study_mode.replace("_", " ")}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={r.status} />
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {getDomain(r.extracted_url)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" onClick={() => navigate(`/review/${r.record_uid}`)}>
-                          Review
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  filteredRecords.map((record) => {
+                    const level = (record.types_ || "").toString().replace(/_/g, " ");
+                    const degree = record.degree_type || "";
+                    const intensity = (record.intensity || "").toString().replace(/_/g, " ");
+                    const mode = (record.study_mode || "").toString().replace(/_/g, " ");
+
+                    return (
+                      <TableRow
+                        key={record.record_uid}
+                        className="cursor-pointer hover:bg-muted/50 focus-within:bg-muted/50"
+                        onClick={() => onRowClick(record.record_uid)}
+                        onKeyDown={(e) => onRowKeyDown(e, record.record_uid)}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`Open review for ${record.study_name}`}
+                      >
+                        <TableCell onClick={stopRow}>
+                          <Checkbox
+                            checked={selectedRecords.has(record.record_uid)}
+                            onCheckedChange={() => handleSelectRecord(record.record_uid)}
+                          />
+                        </TableCell>
+
+                        <TableCell>
+                          <div className="font-medium">{record.main_org_name}</div>
+                          <div className="text-sm text-muted-foreground">{record.main_org_country}</div>
+                        </TableCell>
+
+                        <TableCell className="max-w-xs truncate">{record.study_name}</TableCell>
+
+                        <TableCell>
+                          <div className="font-medium">{degree || "—"}</div>
+                          <div className="text-xs text-muted-foreground">{level || "—"}</div>
+                        </TableCell>
+
+                        <TableCell className="capitalize">{intensity || "—"}</TableCell>
+                        <TableCell className="capitalize">{mode || "—"}</TableCell>
+
+                        <TableCell>
+                          <StatusBadge status={record.status} />
+                        </TableCell>
+
+                        <TableCell onClick={stopRow}>
+                          {record.extracted_url ? (
+                            <a
+                              href={record.extracted_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-primary hover:underline"
+                              title="Open programme page"
+                              onClick={stopRow}
+                              aria-label={`Open programme URL for ${record.study_name}`}
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                              <span className="sr-only">Open</span>
+                            </a>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
